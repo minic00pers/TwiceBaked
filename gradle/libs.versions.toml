@@ -1,0 +1,35 @@
+# Versions are a starting point: bump to current stable before first build.
+[versions]
+agp = "8.9.1"               # needs Gradle 8.11.1 (same as Godot 3.x)
+kotlin = "2.1.21"            # same as Godot 3.x
+composeBom = "2024.12.01"
+activityCompose = "1.9.3"
+navigation = "2.8.5"
+coroutines = "1.9.0"
+javasteam = "1.8.0"
+zxing = "3.5.3"
+coil = "2.7.0"
+securityCrypto = "1.1.0-alpha06"
+
+[libraries]
+compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+compose-ui = { group = "androidx.compose.ui", name = "ui" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+compose-icons = { group = "androidx.compose.material", name = "material-icons-extended" }
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version = "1.8.6" }
+navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation" }
+coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+javasteam = { group = "in.dragonbra", name = "javasteam", version.ref = "javasteam" }
+javasteam-depotdownloader = { group = "in.dragonbra", name = "javasteam-depotdownloader", version.ref = "javasteam" }
+# JavaSteam declares protobuf as runtime-only, but its generated messages are public API.
+protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version = "4.31.1" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

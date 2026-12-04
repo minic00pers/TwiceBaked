@@ -1,0 +1,57 @@
+diff --git a/platform/android/java_godot_lib_jni.cpp b/platform/android/java_godot_lib_jni.cpp
+index 9ca1238..82c35b2 100644
+--- a/platform/android/java_godot_lib_jni.cpp
++++ b/platform/android/java_godot_lib_jni.cpp
+@@ -206,6 +206,13 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env
+ 
+ 				cmdline[i] = rawString;
+ 				j_cmdline[i] = string;
++
++				// ReTato: --retato-game-dir=<path> sets what OS.get_executable_path() returns.
++				String arg = String::utf8(rawString);
++				if (os_android && arg.begins_with("--retato-game-dir=")) {
++					String dir = arg.substr(String("--retato-game-dir=").length(), arg.length());
++					os_android->set_executable_path_override(dir.plus_file("Brotato.exe"));
++				}
+ 			}
+ 		}
+ 	}
+diff --git a/platform/android/os_android.cpp b/platform/android/os_android.cpp
+index 18a8768..3099761 100644
+--- a/platform/android/os_android.cpp
++++ b/platform/android/os_android.cpp
+@@ -577,6 +577,11 @@ String OS_Android::get_executable_path() const {
+ 	// OS_Unix::get_executable_path() so we can return ANDROID_EXEC_PATH.
+ 	// Detection of ANDROID_EXEC_PATH allows to handle process creation in an Android compliant
+ 	// manner.
++	// ReTato: report the game's own folder when the launcher provided one. _execpath itself
++	// is untouched, so ANDROID_EXEC_PATH detection for process creation still works.
++	if (!executable_path_override.empty()) {
++		return executable_path_override;
++	}
+ 	return OS::get_executable_path();
+ }
+ 
+diff --git a/platform/android/os_android.h b/platform/android/os_android.h
+index 7667593..b9da99b 100644
+--- a/platform/android/os_android.h
++++ b/platform/android/os_android.h
+@@ -183,6 +183,10 @@ public:
+ 
+ 	virtual Error shell_open(String p_uri);
+ 	virtual String get_executable_path() const;
++
++	// ReTato: games that locate their install folder via get_executable_path() get
++	// <game_dir>/<exe_name> instead of ANDROID_EXEC_PATH. Set from --retato-game-dir=.
++	void set_executable_path_override(const String &p_path) { executable_path_override = p_path; }
+ 	virtual String get_user_data_dir() const;
+ 	virtual String get_data_path() const;
+ 	virtual String get_cache_path() const;
+@@ -231,6 +235,7 @@ public:
+ 	~OS_Android();
+ 
+ private:
++	String executable_path_override;
+ 	Error create_instance(const List<String> &p_arguments, ProcessID *r_child_id);
+ };
+ 

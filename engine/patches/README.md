@@ -1,0 +1,33 @@
+# Engine patches
+
+Applied in name order by `build_godot_lib.sh` on top of `GODOT_REF`.
+
+## Command line (no patch needed)
+
+The 3.x branch already lets the Android host add arguments: `Godot.getCommandLine()`
+appends `GodotHost.getCommandLine()`, which `GameActivity` overrides to pass
+`--main-pack`, `--mods-path=` and `--retato-game-dir=`.
+
+## 0002-android-executable-path.patch
+
+Brotato and its Mod Loader find their install folder with
+`OS.get_executable_path().get_base_dir()`. On Android that returns the placeholder
+`OS_Android::ANDROID_EXEC_PATH`, so the folder is meaningless.
+
+Change in `platform/android/`:
+- `java_godot_lib_jni.cpp` (`GodotLib_setup`): read a `--retato-game-dir=<path>` argument
+  from the command line and store it on `OS_Android`.
+- `os_android.cpp` (`get_executable_path`): if set, return `<path>/Brotato.exe`;
+  otherwise the current behaviour.
+
+Don't change `_execpath` itself: Godot compares it with `ANDROID_EXEC_PATH` to handle
+restarting the app.
+
+## Possibly needed
+
+- **Custom module stubs**: if Brotato's scripts reference classes from engine modules
+  that aren't in stock Godot (e.g. GodotSteam registers the `Steam` singleton as a
+  module on PC), we either provide the singleton via `godot-plugin/` (preferred, no
+  engine change) or add an empty module here.
+- **Storage path**: make `user://` resolve to the app's external files dir so players
+  can reach saves over USB. Optional.
