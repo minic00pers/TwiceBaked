@@ -94,8 +94,14 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
     ) {
         Text("ReTato", style = MaterialTheme.typography.displayMedium)
         when (val s = steam) {
-            is SteamSession.State.LoggedIn ->
+            is SteamSession.State.LoggedIn -> {
                 Text("Signed in as ${s.accountName}" + if (!s.ownsBrotato) " — this account doesn't own Brotato" else "")
+                val names = mapOf(2868390 to "Abyssal Terrors", 4498220 to "Primal Dread")
+                Text(
+                    "DLC: " + (s.ownedDlc.mapNotNull { names[it] }.sorted().joinToString().ifEmpty { "none owned" }),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             is SteamSession.State.Failed -> Text(s.reason, color = MaterialTheme.colorScheme.error)
             else -> {}
         }
@@ -122,6 +128,11 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
         }
         if (!installed) {
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Pick Brotato.pck on this device") }
+        }
+        // Signing in matters even with the game already copied over: DLC ownership and
+        // Workshop mods both come from the Steam account.
+        if (installed && steam !is SteamSession.State.LoggedIn && steam !is SteamSession.State.LoggingOn) {
+            OutlinedButton(onClick = onSignIn) { Text("Sign in with Steam for DLC and mods") }
         }
         importStatus?.let { Text(it) }
         Text(

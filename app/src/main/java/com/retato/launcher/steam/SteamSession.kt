@@ -1,6 +1,7 @@
 package com.retato.launcher.steam
 
 import android.content.Context
+import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import `in`.dragonbra.javasteam.enums.EResult
@@ -32,8 +33,8 @@ val BROTATO_DLC_IDS = setOf(2868390 /* Abyssal Terrors */, 4498220 /* Primal Dre
  * Sign-in is QR only: we show Steam's challenge URL as a QR code, the user approves it
  * in the Steam mobile app, and we keep only the refresh token (encrypted at rest).
  *
- * NOTE: written against JavaSteam 1.6.x. Method names in the authentication API have
- * moved between releases; check against the version pinned in libs.versions.toml.
+ * Uses JavaSteam 1.8.0 (see libs.versions.toml); the authentication API changes between
+ * releases, so recheck it when upgrading.
  */
 class SteamSession(context: Context) {
 
@@ -46,8 +47,18 @@ class SteamSession(context: Context) {
         data class Failed(val reason: String) : State
     }
 
-    private val _state = MutableStateFlow<State>(State.Disconnected)
-    val state: StateFlow<State> = _state
+    private val _state = object {
+        private val flow = MutableStateFlow<State>(State.Disconnected)
+        var value: State
+            get() = flow.value
+            set(v) {
+                // Never log the QR challenge URL: it is a live sign-in credential.
+                Log.i(TAG, "state -> " + if (v is State.AwaitingQr) "AwaitingQr" else v.toString())
+                flow.value = v
+            }
+        val readOnly: StateFlow<State> get() = flow
+    }
+    val state: StateFlow<State> = _state.readOnly
 
     val client = SteamClient()
     private val callbacks = CallbackManager(client)
@@ -113,6 +124,7 @@ class SteamSession(context: Context) {
                 .apply()
             logOn(result.accountName, result.refreshToken)
         } catch (e: Exception) {
+            Log.e(TAG, "QR sign-in failed", e)
             _state.value = State.Failed(e.message ?: "Sign-in failed")
         }
     }
@@ -141,13 +153,15 @@ class SteamSession(context: Context) {
     private fun onLoggedOn(cb: LoggedOnCallback) {
         if (cb.result != EResult.OK) {
             if (cb.result == EResult.AccessDenied || cb.result == EResult.Expired) signOut()
+            Log.w(TAG, "logon refused: ${cb.result} / ${cb.extendedResult}")
             _state.value = State.Failed("Steam refused sign-in: ${cb.result}")
             return
         }
         scope.launch {
             val owned = runCatching {
                 Ownership.ownedApps(this@SteamSession, BROTATO_DLC_IDS + BROTATO_APP_ID)
-            }.getOrDefault(emptySet())
+            }.onFailure { Log.e(TAG, "Ownership check failed", it) }.getOrDefault(emptySet())
+            Log.i(TAG, "owned of interest: $owned")
             val dlc = owned intersect BROTATO_DLC_IDS
             // Remembered so DLC still works when playing offline.
             prefs.edit().putStringSet(KEY_DLC, dlc.map { it.toString() }.toSet()).apply()
@@ -162,6 +176,7 @@ class SteamSession(context: Context) {
     }
 
     private companion object {
+        const val TAG = "ReTato.Steam"
         const val KEY_ACCOUNT = "account"
         const val KEY_TOKEN = "refresh_token"
         const val KEY_DLC = "owned_dlc"
