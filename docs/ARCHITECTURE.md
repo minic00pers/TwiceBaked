@@ -101,9 +101,16 @@ patch the PCK → launch. No on-device clang needed.
 - Load order / enable / disable is written to the Mod Loader's user profile
   (`user://mod_user_profiles.json`) — format to confirm against Brotato's bundled
   loader version.
-- Mod Loader on non-Steam platforms uses the `mods` folder next to the game
-  executable; on Android we point it at our folder via the `--mods-path` command
-  line arg (supported by Godot Mod Loader; verify Brotato's copy supports it).
+- Brotato's Mod Loader uses its "steam" options profile (`steam_workshop_enabled`), which
+  ignores `--mods-path` and loads zips from `<game dir>/../../workshop/content/<app id>/<item>/`,
+  reading the app id from `<game dir>/steam_data.json`, and only for items listed by
+  `Steam.getSubscribedItems()`. So ReTato lays out its storage like a Steam library:
+  - `files/steamapps/common/Brotato/` — Brotato.pck (+ steam_data.json, written by ReTato)
+  - `files/steamapps/workshop/content/1942280/1..N/` — rebuilt before every launch by
+    `ModManager.prepareForLaunch()`: `1` = companion mod, `2..N` = enabled mods.
+  - Real Workshop IDs (~3 billion) don't fit the 32-bit `int[]` Godot 3's JNI can return,
+    so the folders are small aliases and the `Steam` stub returns those numbers.
+  - Downloaded Workshop items themselves stay in `files/workshop/<publishedfileid>/`.
 
 ### 6. Second screen (AYN Thor) — `game/SecondScreenPresentation.kt`
 - The Thor's bottom panel is exposed to Android as a second `Display`.
@@ -125,7 +132,7 @@ patch the PCK → launch. No on-device clang needed.
 | Phase | Goal | Done when |
 |---|---|---|
 | 0 | **Feasibility on PC** | `tools/INSPECT_PCK.md` filled in: engine commit, modules, Steam usage |
-| 1 | Engine boots Brotato | `Brotato.pck` copied manually via adb, game reaches main menu on device |
+| 1 | Engine boots Brotato ✅ | `Brotato.pck` copied manually via adb, game reaches main menu on device (AYN Thor, 2026-12-04) |
 | 2 | Steam QR + download | Fresh install → sign in → download → main menu, no adb |
 | 3 | Controls & polish | Controller + touch, resolution/scaling, saves in app storage, cloud-save optional |
 | 4 | Second screen | Live stats on Thor bottom screen, touch buttons work |

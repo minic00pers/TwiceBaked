@@ -26,6 +26,12 @@ class GameActivity : FullScreenGodotApp() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         SteamBridge.ownedDlc = intent.getIntArrayExtra(EXTRA_OWNED_DLC)?.toSet().orEmpty()
+        // Mod folders prepared by ModManager.prepareForLaunch (numbered aliases).
+        SteamBridge.subscribedItems = Paths(this).loaderWorkshop.listFiles().orEmpty()
+            .mapNotNull { it.name.toIntOrNull() }.sorted().toIntArray()
+        // user://logs: Godot Mod Loader and Brotato's CrashReporter write there, but Android
+        // builds have file logging off, so the engine never creates it.
+        java.io.File(filesDir, "logs").mkdirs()
         super.onCreate(savedInstanceState)
         displayManager.registerDisplayListener(displayListener, null)
     }
@@ -36,9 +42,8 @@ class GameActivity : FullScreenGodotApp() {
             "--main-pack", paths.pck.absolutePath,
             // Engine patch 0002: makes OS.get_executable_path() = <game dir>/Brotato.exe.
             "--retato-game-dir=${paths.gameDir.absolutePath}",
-            // Godot Mod Loader 6.3.0 (bundled): overrides the mods folder, and wins over the
-            // "steam" options profile (mod_loader_store.gd applies CLI args last).
-            "--mods-path=${paths.activeMods.absolutePath}",
+            // Mods: Brotato's "steam" Mod Loader profile ignores --mods-path and reads
+            // <game dir>/../../workshop/content/1942280/ (see Paths.loaderWorkshop).
         ).apply {
             if (Settings(this@GameActivity).forceGles2) addAll(listOf("--video-driver", "GLES2"))
         }

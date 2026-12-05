@@ -56,13 +56,27 @@ class ModManager(context: Context) {
         File(paths.workshopDir, id.toString()).deleteRecursively()
     }
 
-    /** Rebuilds files/mods with exactly the enabled mods plus our companion mod. */
+    /**
+     * Rebuilds the folder Godot Mod Loader reads with our companion mod plus exactly the
+     * enabled mods.
+     *
+     * The loader only loads workshop folders whose names appear in Steam.getSubscribedItems(),
+     * and real Workshop IDs (~3 billion) don't fit the 32-bit ints Godot 3's JNI can return.
+     * So each mod gets a small alias folder: 1 = companion, 2..N = enabled mods in our order.
+     * The Steam stub reports those folder names (see GameActivity / SteamBridge).
+     * Mod Loader itself orders mods from their manifests; our order is only a tie-breaker.
+     */
     fun prepareForLaunch() {
-        val dir = paths.activeMods.apply { deleteRecursively(); mkdirs() }
-        if (paths.companionModZip.isFile) paths.companionModZip.copyTo(File(dir, "000-ReTato-Companion.zip"))
-        installed().filter { it.enabled }.forEachIndexed { i, mod ->
-            mod.zip.copyTo(File(dir, "%03d-%s".format(i + 1, mod.zip.name)))
+        if (!paths.steamDataJson.isFile) {
+            paths.steamDataJson.parentFile?.mkdirs()
+            paths.steamDataJson.writeText("""{ "app_id": "1942280" }""")
         }
+        val dir = paths.loaderWorkshop.apply { deleteRecursively(); mkdirs() }
+        val zips = buildList {
+            if (paths.companionModZip.isFile) add(paths.companionModZip)
+            installed().filter { it.enabled }.forEach { add(it.zip) }
+        }
+        zips.forEachIndexed { i, zip -> zip.copyTo(File(dir, "${i + 1}/${zip.name}")) }
     }
 
     /** Mod zips hold <namespace>-<name>/manifest.json under mods-unpacked/. */

@@ -3,7 +3,6 @@ package com.retato.launcher.game
 import android.app.Presentation
 import android.os.Bundle
 import android.view.Display
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -90,30 +89,37 @@ private fun Panel() {
     // Dim during menus / when no run is active, like FF7Recomp does in cutscenes.
     val inRun = state != null && state.scene in setOf("run", "shop", "level_up")
 
-    Box(
-        Modifier.fillMaxSize().background(if (inRun) Color(0xFF15121A) else Color.Black).padding(12.dp)
+    // Surface supplies the light content color; without it Text defaults to black.
+    Surface(
+        Modifier.fillMaxSize(),
+        color = if (inRun) Color(0xFF15121A) else Color.Black,
+        contentColor = Color(0xFFE8E4EE),
     ) {
-        if (state == null || !inRun) {
-            Text(
-                if (state == null) "Waiting for game…" else "ReTato",
-                Modifier.align(Alignment.Center), color = Color.Gray,
-            )
-        } else {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Header(state)
-                    Spacer(Modifier.height(8.dp))
-                    StatsGrid(state.stats, Modifier.weight(1f))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text("Weapons", fontWeight = FontWeight.Bold)
-                    Text(state.weapons.joinToString(" · "), fontSize = 13.sp)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Items", fontWeight = FontWeight.Bold)
-                    Text(
-                        state.items.joinToString(" · ") { (n, c) -> if (c > 1) "$n ×$c" else n },
-                        fontSize = 13.sp, modifier = Modifier.weight(1f),
-                    )
+        Box(Modifier.fillMaxSize().padding(12.dp)) {
+            if (state == null || !inRun) {
+                Text(
+                    if (state == null) "Waiting for game…" else "ReTato",
+                    Modifier.align(Alignment.Center), color = Color.Gray,
+                )
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Header(state)
+                            Spacer(Modifier.height(8.dp))
+                            StatsGrid(state.stats, Modifier.weight(1f))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Weapons", fontWeight = FontWeight.Bold)
+                            Text(state.weapons.joinToString(" · "), fontSize = 13.sp)
+                            Spacer(Modifier.height(8.dp))
+                            Text("Items", fontWeight = FontWeight.Bold)
+                            Text(
+                                state.items.joinToString(" · ") { (n, c) -> if (c > 1) "$n ×$c" else n },
+                                fontSize = 13.sp,
+                            )
+                        }
+                    }
                     Controls(state)
                 }
             }
@@ -155,11 +161,13 @@ private fun StatsGrid(stats: List<Pair<String, String>>, modifier: Modifier) {
 
 @Composable
 private fun Controls(s: RunState) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalButton(onClick = { CompanionPlugin.send("pause") }) {
+    // Full-width row under both columns, so the three buttons always fit.
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val m = Modifier.weight(1f).height(56.dp)
+        FilledTonalButton(onClick = { CompanionPlugin.send("pause") }, m) {
             Text(if (s.paused) "Resume" else "Pause")
         }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_auto_aim") }) { Text("Auto-aim") }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_speed") }) { Text("Speed") }
+        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_auto_aim") }, m) { Text("Auto-aim") }
+        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_speed") }, m) { Text("Speed") }
     }
 }

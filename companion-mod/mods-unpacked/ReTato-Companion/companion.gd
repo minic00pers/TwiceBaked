@@ -1,9 +1,9 @@
 extends Node
 # Reads Brotato's run state and pushes it to the Android second screen.
 #
-# !! Brotato internals (RunData fields, scene names, node paths) are guesses based on
-# !! 1.1.x and MUST be checked against the decompiled scripts (tools/INSPECT_PCK.md).
-# !! Every lookup goes through _get_or() so a wrong guess shows a blank field, not a crash.
+# Checked against Brotato 1.2.0.6 (multiplayer API: everything takes a player_index).
+# Lookups still go through _get_or()/_call_or() so a future game update shows a blank
+# field instead of crashing the game.
 
 const PUSH_INTERVAL := 0.25
 const PROTOCOL_VERSION := 1
@@ -35,27 +35,27 @@ func _snapshot() -> Dictionary:
 		"paused": get_tree().paused,
 	}
 	var run_data = _autoload("RunData")
-	if run_data == null:
+	if run_data == null or _get_or(run_data, "players_data", []).empty():
 		return state
-	var player = _player_data(run_data)
+	var p := 0  # player 1; the panel follows the local first player in co-op
 	state["wave"] = _get_or(run_data, "current_wave", 0)
-	state["materials"] = _get_or(player, "gold", 0)
-	state["hp"] = _get_or(player, "current_health", 0)
-	state["max_hp"] = _get_stat(run_data, "stat_max_hp")
-	state["level"] = _get_or(player, "current_level", 0)
-	state["xp"] = _get_or(player, "current_xp", 0)
-	state["xp_next"] = _call_or(run_data, "get_next_level_xp_needed", [], 0)
-	state["wave_time_left"] = _wave_time_left(scene)
-	state["stats"] = _stats(run_data)
-	state["weapons"] = _named_list(_get_or(player, "weapons", []))
-	state["items"] = _item_counts(_get_or(player, "items", []))
+	state["materials"] = _call_or(run_data, "get_player_gold", [p], 0)
+	state["hp"] = _call_or(run_data, "get_player_current_health", [p], 0)
+	state["max_hp"] = _call_or(run_data, "get_player_max_health", [p], 0)
+	state["level"] = _call_or(run_data, "get_player_level", [p], 0)
+	state["xp"] = int(_call_or(run_data, "get_player_xp", [p], 0))
+	state["xp_next"] = int(_call_or(run_data, "get_next_level_xp_needed", [p], 0))
+	state["wave_time_left"] = _wave_time_left(run_data)
+	state["stats"] = _stats(p)
+	state["weapons"] = _named_list(_call_or(run_data, "get_player_weapons_ref", [p], []))
+	state["items"] = _item_counts(_call_or(run_data, "get_player_items_ref", [p], []))
 	return state
 
 func _scene_kind(n: String) -> String:
 	match n:
 		"Main": return "run"
-		"Shop": return "shop"
-		"TitleScreen", "MainMenu": return "menu"
+		"Shop", "CoopShop": return "shop"
+		"TitleScreen": return "menu"
 		_: return n.to_lower()
 
 # --- stats shown on the panel; keys are Brotato stat ids, labels are ours -------------
@@ -69,30 +69,30 @@ const STATS := [
 	["stat_speed", "% Speed"], ["stat_luck", "Luck"], ["stat_harvesting", "Harvesting"],
 ]
 
-func _stats(run_data) -> Array:
+const CAPPED_STATS := ["stat_max_hp", "stat_speed", "stat_dodge", "stat_crit_chance", "stat_curse"]
+
+func _stats(p: int) -> Array:
 	var out := []
+	var utils = _autoload("Utils")
+	var keys = _autoload("Keys")
+	if utils == null or keys == null:
+		return out
 	for s in STATS:
-		out.append({"name": s[1], "value": str(_get_stat(run_data, s[0]))})
+		# Stats are keyed by hash (Keys.<id>_hash). Only a few stats have caps, and
+		# get_capped_stat logs an error for the rest.
+		var hsh = _get_or(keys, s[0] + "_hash", null)
+		if hsh == null:
+			continue
+		var fn := "get_capped_stat" if s[0] in CAPPED_STATS else "get_stat"
+		var v = _call_or(utils, fn, [hsh, p], 0)
+		out.append({"name": s[1], "value": str(int(round(v)))})
 	return out
 
-func _get_stat(run_data, id: String):
-	# Brotato 1.1 multiplayer API takes a player index; older builds don't.
-	var v = _call_or(_autoload("Utils"), "get_stat", [id, 0], null)
-	if v == null:
-		v = _call_or(run_data, "get_stat", [id], 0)
-	return v
-
-func _player_data(run_data):
-	var players = _get_or(run_data, "players_data", null)
-	if players is Array and players.size() > 0:
-		return players[0]
-	return run_data
-
-func _wave_time_left(scene) -> float:
-	if scene == null:
-		return 0.0
-	var timer = scene.get_node_or_null("WaveTimer")
-	return timer.time_left if timer is Timer else 0.0
+func _wave_time_left(run_data) -> float:
+	var timer = _get_or(run_data, "wave_timer", null)
+	if timer is Timer and is_instance_valid(timer):
+		return timer.time_left
+	return 0.0
 
 func _named_list(arr) -> Array:
 	var out := []
@@ -102,11 +102,14 @@ func _named_list(arr) -> Array:
 
 func _item_counts(arr) -> Array:
 	var counts := {}
+	var order := []
 	for it in arr:
 		var n := tr(str(_get_or(it, "name", "?")))
+		if not counts.has(n):
+			order.append(n)
 		counts[n] = counts.get(n, 0) + 1
 	var out := []
-	for n in counts:
+	for n in order:
 		out.append({"name": n, "count": counts[n]})
 	return out
 
@@ -114,11 +117,8 @@ func _item_counts(arr) -> Array:
 func _on_command(name: String, arg: String) -> void:
 	match name:
 		"pause":
-			# Simulate the pause action so the game's own pause menu opens.
-			var ev := InputEventAction.new()
-			ev.action = "ui_pause" if InputMap.has_action("ui_pause") else "ui_cancel"
-			ev.pressed = true
-			Input.parse_input_event(ev)
+			# main.gd opens its pause menu on Input.is_action_just_released("ui_pause").
+			_tap_action("ui_pause")
 		"toggle_auto_aim":
 			var progress = _autoload("ProgressData")
 			if progress:
@@ -128,6 +128,17 @@ func _on_command(name: String, arg: String) -> void:
 		"toggle_speed":
 			_speed_up = not _speed_up
 			Engine.time_scale = 1.5 if _speed_up else 1.0
+
+func _tap_action(action: String) -> void:
+	var ev := InputEventAction.new()
+	ev.action = action
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	yield(get_tree().create_timer(0.05, true), "timeout")
+	var up := InputEventAction.new()
+	up.action = action
+	up.pressed = false
+	Input.parse_input_event(up)
 
 # --- defensive helpers ---------------------------------------------------------------
 func _has_autoload(n: String) -> bool:

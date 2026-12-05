@@ -101,10 +101,11 @@ class SteamStubPlugin(godot: Godot) : GodotPlugin(godot) {
     }
 
     /**
-     * ReTato installs and loads mods itself, so report no Steam subscriptions.
-     * (Workshop IDs exceed 32-bit ints, which is all Godot 3's JNI can return here.)
+     * The numbered mod folders ReTato prepared for this launch. Godot Mod Loader only
+     * loads workshop folders listed here. (Real Workshop IDs exceed 32-bit ints, which is
+     * all Godot 3's JNI can return, hence the aliases.)
      */
-    @UsedByGodot fun getSubscribedItems(): IntArray = IntArray(0)
+    @UsedByGodot fun getSubscribedItems(): IntArray = SteamBridge.subscribedItems
 }
 
 /** Values the launcher hands to the game process at start (see GameActivity). */
@@ -114,6 +115,7 @@ object SteamBridge {
     val ALL_DLC = intArrayOf(ABYSSAL_TERRORS, PRIMAL_DREAD)
 
     @Volatile var ownedDlc: Set<Int> = emptySet()
+    @Volatile var subscribedItems: IntArray = IntArray(0)
 }
 
 /**

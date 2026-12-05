@@ -18,10 +18,19 @@ class RetatoApp : Application() {
         // The engine process (":game") must not open a Steam connection.
         if (Application.getProcessName().endsWith(":game")) return
         paths = Paths(this)
+        migrateLegacyGameDir(paths)
         steam = SteamSession(this)
         BuiltinMods.install(this, paths)
         if (steam.hasSavedLogin) steam.resume()
     }
+}
+
+/** 0.1.0-test1 kept the game in files/game/; move it into the steamapps layout. */
+private fun migrateLegacyGameDir(paths: Paths) {
+    val old = paths.legacyGameDir
+    if (!old.isDirectory || paths.pck.isFile) return
+    paths.gameDir.parentFile?.mkdirs()
+    if (!paths.gameDir.exists() || paths.gameDir.delete()) old.renameTo(paths.gameDir)
 }
 
 /** Copies the companion mod zip shipped in assets/ to where ModManager expects it. */
