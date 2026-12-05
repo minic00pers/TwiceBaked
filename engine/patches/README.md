@@ -35,6 +35,18 @@ Brotato 1.2 has no `ItemService.elites`.
 Change in `core/variant_call.cpp`: keep the check in release builds. The call then fails
 quietly, which is how a release GDScript call error behaves anyway.
 
+## 0004-android-native-filesystem-access.patch
+
+Godot's Android port reads absolute paths through `FileAccessFilesystemJAndroid`, which
+makes one JNI call into Java (`FileAccessHandler`) per read. Loading Brotato's pck means
+thousands of tiny reads, which took about 23 s on the AYN Thor. With plain POSIX I/O it
+takes about 3 s.
+
+Change in `platform/android/os_android.cpp`: register `FileAccessUnix` for
+`ACCESS_FILESYSTEM`. ReTato only reads its own app folders (internal and
+`/sdcard/Android/data/<package>/`), which native code can open directly. Directory
+listing still goes through `DirAccessJAndroid`.
+
 ## Possibly needed
 
 - **Custom module stubs**: if Brotato's scripts reference classes from engine modules

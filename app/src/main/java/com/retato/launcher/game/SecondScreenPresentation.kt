@@ -34,6 +34,8 @@ data class RunState(
     val weapons: List<String>,
     val items: List<Pair<String, Int>>,
     val paused: Boolean,
+    val autoAim: Boolean,
+    val speedUp: Boolean,
 ) {
     companion object {
         fun parse(json: String): RunState? = runCatching {
@@ -57,6 +59,8 @@ data class RunState(
                     items!!.getJSONObject(it).let { i -> i.getString("name") to i.optInt("count", 1) }
                 },
                 paused = o.optBoolean("paused"),
+                autoAim = o.optBoolean("auto_aim", true),
+                speedUp = o.optBoolean("speed_up"),
             )
         }.getOrNull()
     }
@@ -167,7 +171,11 @@ private fun Controls(s: RunState) {
         FilledTonalButton(onClick = { CompanionPlugin.send("pause") }, m) {
             Text(if (s.paused) "Resume" else "Pause")
         }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_auto_aim") }, m) { Text("Auto-aim") }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_speed") }, m) { Text("Speed") }
+        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_auto_aim") }, m) {
+            Text(if (s.autoAim) "Auto-aim: On" else "Auto-aim: Off")
+        }
+        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_speed") }, m) {
+            Text(if (s.speedUp) "Speed: 1.5×" else "Speed: 1×")
+        }
     }
 }

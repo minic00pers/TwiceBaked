@@ -1,0 +1,16 @@
+diff --git a/platform/android/os_android.cpp b/platform/android/os_android.cpp
+index 3099761..0b3c022 100644
+--- a/platform/android/os_android.cpp
++++ b/platform/android/os_android.cpp
+@@ -147,7 +147,10 @@ void OS_Android::initialize_core() {
+ 	}
+ #endif
+ 	FileAccess::make_default<FileAccessUnix>(FileAccess::ACCESS_USERDATA);
+-	FileAccess::make_default<FileAccessFilesystemJAndroid>(FileAccess::ACCESS_FILESYSTEM);
++	// ReTato: read absolute paths with plain POSIX I/O. The JNI-backed reader makes one Java
++	// call per read, and loading Brotato's pck (thousands of tiny reads) took ~23 s. ReTato
++	// only reads its own app folders, which native code can open directly.
++	FileAccess::make_default<FileAccessUnix>(FileAccess::ACCESS_FILESYSTEM);
+ 
+ #ifdef TOOLS_ENABLED
+ 	DirAccess::make_default<DirAccessUnix>(DirAccess::ACCESS_RESOURCES);

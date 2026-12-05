@@ -78,9 +78,10 @@ patch the PCK → launch. No on-device clang needed.
   - whether scripts hard-depend on custom modules (GodotSteam's `Steam` singleton,
     anything else). Missing classes = script parse errors at load.
 - The 3.x Android host already appends `GodotHost.getCommandLine()` to the engine's
-  arguments, so `GameActivity` passes `--main-pack` there. Two engine patches are needed:
-  `engine/patches/0002-android-executable-path.patch` and
-  `0003-release-invalid-method-guard.patch` (see `engine/patches/README.md`).
+  arguments, so `GameActivity` passes `--main-pack` there. Three engine patches are needed:
+  `engine/patches/0002-android-executable-path.patch`,
+  `0003-release-invalid-method-guard.patch` and
+  `0004-android-native-filesystem-access.patch` (see `engine/patches/README.md`).
 
 ### 4. Steam API inside the game — `godot-plugin/` `Steam` stub (required)
 - Brotato picks a store integration in `singletons/platforms/platform.gd` from export

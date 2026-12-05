@@ -11,6 +11,7 @@ const PROTOCOL_VERSION := 1
 var _bridge: Object
 var _accum := 0.0
 var _speed_up := false
+const SPEED_UP_SCALE := 1.5
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS   # keep updating the panel while paused
@@ -20,6 +21,7 @@ func _ready() -> void:
 	_bridge.connect("command", self, "_on_command")
 
 func _process(delta: float) -> void:
+	_apply_speed()
 	_accum += delta
 	if _accum < PUSH_INTERVAL:
 		return
@@ -33,6 +35,8 @@ func _snapshot() -> Dictionary:
 		"v": PROTOCOL_VERSION,
 		"scene": _scene_kind(scene_name),
 		"paused": get_tree().paused,
+		"auto_aim": _auto_aim(),
+		"speed_up": _speed_up,
 	}
 	var run_data = _autoload("RunData")
 	if run_data == null or _get_or(run_data, "players_data", []).empty():
@@ -127,7 +131,20 @@ func _on_command(name: String, arg: String) -> void:
 					s["manual_aim"] = not s["manual_aim"]
 		"toggle_speed":
 			_speed_up = not _speed_up
-			Engine.time_scale = 1.5 if _speed_up else 1.0
+			_apply_speed()
+
+# Speed-up only applies during waves; menus and the shop stay at normal speed.
+func _apply_speed() -> void:
+	var scene := get_tree().current_scene
+	var want := SPEED_UP_SCALE if _speed_up and scene and scene.name == "Main" else 1.0
+	if Engine.time_scale != want:
+		Engine.time_scale = want
+
+# The game's setting is "manual_aim"; auto-aim is its opposite.
+func _auto_aim() -> bool:
+	var progress = _autoload("ProgressData")
+	var s = _get_or(progress, "settings", {}) if progress else {}
+	return not (s is Dictionary and s.get("manual_aim", false))
 
 func _tap_action(action: String) -> void:
 	var ev := InputEventAction.new()
