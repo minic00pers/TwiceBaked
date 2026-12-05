@@ -5,6 +5,7 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.view.Display
+import android.view.WindowManager
 import com.retato.launcher.Paths
 import com.retato.launcher.Settings
 import com.retato.plugin.SteamBridge
@@ -32,6 +33,10 @@ class GameActivity : FullScreenGodotApp() {
         // user://logs: Godot Mod Loader and Brotato's CrashReporter write there, but Android
         // builds have file logging off, so the engine never creates it.
         java.io.File(filesDir, "logs").mkdirs()
+        // Draw into the cutout area too, so immersive mode really fills the screen.
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         super.onCreate(savedInstanceState)
         displayManager.registerDisplayListener(displayListener, null)
     }
@@ -40,6 +45,8 @@ class GameActivity : FullScreenGodotApp() {
         val paths = Paths(this)
         return mutableListOf(
             "--main-pack", paths.pck.absolutePath,
+            // Godot 3's immersive-sticky mode: hides the status bar and navigation bar.
+            "--use_immersive",
             // Engine patch 0002: makes OS.get_executable_path() = <game dir>/Brotato.exe.
             "--retato-game-dir=${paths.gameDir.absolutePath}",
             // Mods: Brotato's "steam" Mod Loader profile ignores --mods-path and reads
