@@ -19,6 +19,15 @@ class Paths(context: Context) {
     val pck = File(gameDir, "Brotato.pck")
     val steamDataJson = File(gameDir, "steam_data.json")
 
+    /**
+     * Written once the game files are complete (Steam download finished, or a pck imported).
+     * DepotDownloader preallocates files at full size, so "Brotato.pck exists" alone would
+     * count a half-finished download as installed.
+     */
+    val gameComplete = File(gameDir, ".retato-complete")
+    /** DepotDownloader's state folder; its presence means files came from a Steam download. */
+    val depotState = File(gameDir, ".DepotDownloader")
+
     /** Every downloaded Workshop item, one folder per published file ID. */
     val workshopDir = File(root, "workshop")
 

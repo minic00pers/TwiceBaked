@@ -81,7 +81,7 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
         scope.launch {
             importStatus = "Copying Brotato.pck…"
             importStatus = withContext(Dispatchers.IO) {
-                runCatching { PckImport.import(context, uri, app.paths.pck) }
+                runCatching { PckImport.import(context, uri, app.paths.pck); app.paths.gameComplete.createNewFile() }
                     .fold({ imported = true; null }, { it.message ?: "Import failed" })
             }
         }
@@ -133,6 +133,9 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
         // Workshop mods both come from the Steam account.
         if (installed && steam !is SteamSession.State.LoggedIn && steam !is SteamSession.State.LoggingOn) {
             OutlinedButton(onClick = onSignIn) { Text("Sign in with Steam for DLC and mods") }
+        }
+        (download as? DownloadService.Status.Failed)?.let {
+            Text("Download failed: ${it.reason}", color = MaterialTheme.colorScheme.error)
         }
         importStatus?.let { Text(it) }
         Text(

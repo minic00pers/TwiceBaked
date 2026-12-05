@@ -21,7 +21,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    packaging { resources.excludes += setOf("META-INF/*") }
+    packaging {
+        // Duplicate jar metadata (okhttp, bouncycastle, protobuf); none is needed at runtime.
+        resources.excludes += setOf("META-INF/*", "META-INF/versions/9/OSGI-INF/MANIFEST.MF")
+    }
 }
 
 dependencies {
@@ -40,6 +43,13 @@ dependencies {
     implementation(libs.javasteam)
     implementation(libs.javasteam.depotdownloader)
     implementation(libs.protobuf.java)
+    implementation(libs.bouncycastle)
+    // JavaSteam decompresses Zstandard depot chunks with zstd-jni but doesn't declare it.
+    // The @aar build carries the Android native libraries (the plain jar is desktop-only).
+    // 1.5.7-6 is the last release that compiles against SDK 36 (1.6.x needs 37).
+    implementation("com.github.luben:zstd-jni:1.5.7-6@aar")
+    // ...and LZMA ("VZip") depot chunks with xz, also undeclared.
+    implementation("org.tukaani:xz:1.12")
     implementation(libs.zxing.core)
     implementation(libs.coil.compose)
     implementation(libs.security.crypto)

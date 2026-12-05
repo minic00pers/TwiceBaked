@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.retato.launcher.RetatoApp
 import kotlinx.coroutines.*
@@ -44,6 +45,7 @@ class DownloadService : Service() {
                 }
                 _status.value = Status.Done
             } catch (e: Exception) {
+                Log.e("ReTato.Download", "Game download failed", e)
                 _status.value = Status.Failed(e.message ?: "Download failed")
             } finally {
                 stopForeground(STOP_FOREGROUND_REMOVE)

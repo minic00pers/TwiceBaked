@@ -9,7 +9,7 @@ import com.retato.launcher.steam.WorkshopClient
 class RetatoApp : Application() {
     lateinit var steam: SteamSession; private set
     lateinit var paths: Paths; private set
-    val downloader by lazy { GameDownloader(steam, paths.gameDir) }
+    val downloader by lazy { GameDownloader(steam, paths) }
     val workshop by lazy { WorkshopClient(steam, paths.workshopDir) }
     val mods by lazy { ModManager(this) }
 
@@ -17,12 +17,24 @@ class RetatoApp : Application() {
         super.onCreate()
         // The engine process (":game") must not open a Steam connection.
         if (Application.getProcessName().endsWith(":game")) return
+        installFullBouncyCastle()
         paths = Paths(this)
         migrateLegacyGameDir(paths)
         steam = SteamSession(this)
         BuiltinMods.install(this, paths)
         if (steam.hasSavedLogin) steam.resume()
     }
+}
+
+/**
+ * JavaSteam asks for algorithms from the provider named "BC" (e.g. SHA-1 for depot
+ * manifests). Android registers its own cut-down "BC" provider under that name, which
+ * lacks them, and JavaSteam's own addProvider() is then a no-op. Swap in the full library.
+ * Only "BC"-by-name lookups are affected; the provider is added last, not preferred.
+ */
+private fun installFullBouncyCastle() {
+    java.security.Security.removeProvider("BC")
+    java.security.Security.addProvider(org.bouncycastle.jce.provider.BouncyCastleProvider())
 }
 
 /** 0.1.0-test1 kept the game in files/game/; move it into the steamapps layout. */

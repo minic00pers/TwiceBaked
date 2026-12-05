@@ -57,6 +57,14 @@ patch the PCK → launch. No on-device clang needed.
 - Only `Brotato.pck` is run (DLC content is inside it). JavaSteam's DepotDownloader
   can't filter by file, so the whole Windows depot (~380 MB) is downloaded.
 - Verify SHA-1 per chunk (JavaSteam does this), resume on interruption.
+- JavaSteam leaves several runtime libraries to the app; without them the download
+  crashes: BouncyCastle (`bcprov-jdk18on`, and Android's built-in "BC" provider must be
+  replaced, see `RetatoApp.installFullBouncyCastle`), `zstd-jni` (the `@aar`) and
+  `org.tukaani:xz`.
+- DepotDownloader preallocates files and saves its manifest before chunks land, so an
+  interrupted download leaves full-size zero-filled files it later treats as up to date.
+  ReTato writes `.retato-complete` only after success; when that marker is missing, it deletes
+  `.DepotDownloader/` before downloading again.
 - Alternative path: "Pick my Brotato folder" (SAF) for users who copy files over USB.
 
 ### 3. Engine runtime — `engine/`
@@ -133,7 +141,7 @@ patch the PCK → launch. No on-device clang needed.
 |---|---|---|
 | 0 | **Feasibility on PC** | `tools/INSPECT_PCK.md` filled in: engine commit, modules, Steam usage |
 | 1 | Engine boots Brotato ✅ | `Brotato.pck` copied manually via adb, game reaches main menu on device (AYN Thor, 2026-12-04) |
-| 2 | Steam QR + download | Fresh install → sign in → download → main menu, no adb |
+| 2 | Steam QR + download ✅ | Fresh install → sign in → download → main menu, no adb (verified 2026-12-04; pck SHA-1 matches the PC copy) |
 | 3 | Controls & polish | Controller + touch, resolution/scaling, saves in app storage, cloud-save optional |
 | 4 | Second screen | Live stats on Thor bottom screen, touch buttons work |
 | 5 | Mod browser | Browse, download, enable, reorder Workshop mods; mods load in game |

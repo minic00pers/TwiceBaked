@@ -24,6 +24,9 @@ javasteam = { group = "in.dragonbra", name = "javasteam", version.ref = "javaste
 javasteam-depotdownloader = { group = "in.dragonbra", name = "javasteam-depotdownloader", version.ref = "javasteam" }
 # JavaSteam declares protobuf as runtime-only, but its generated messages are public API.
 protobuf-java = { group = "com.google.protobuf", name = "protobuf-java", version = "4.31.1" }
+# JavaSteam's CryptoHelper loads the BouncyCastle provider by name (manifest/depot crypto);
+# it isn't a transitive dependency, and Android's built-in provider is stripped down.
+bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version = "1.87" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
