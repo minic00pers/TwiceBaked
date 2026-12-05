@@ -18,6 +18,17 @@ class RetatoApp : Application() {
         // The engine process (":game") must not open a Steam connection.
         if (Application.getProcessName().endsWith(":game")) return
         installFullBouncyCastle()
+        if (BuildConfig.DEBUG) {
+            // JavaSteam's internal log (connection, CDN, DepotDownloader) -> logcat "JavaSteam".
+            `in`.dragonbra.javasteam.util.log.LogManager.addListener(object : `in`.dragonbra.javasteam.util.log.LogListener {
+                override fun onLog(clazz: Class<*>, message: String?, throwable: Throwable?) {
+                    android.util.Log.d("JavaSteam", "${clazz.simpleName}: $message", throwable)
+                }
+                override fun onError(clazz: Class<*>, message: String?, throwable: Throwable?) {
+                    android.util.Log.e("JavaSteam", "${clazz.simpleName}: $message", throwable)
+                }
+            })
+        }
         paths = Paths(this)
         migrateLegacyGameDir(paths)
         steam = SteamSession(this)

@@ -60,7 +60,9 @@ class SteamSession(context: Context) {
     }
     val state: StateFlow<State> = _state.readOnly
 
-    val client = SteamClient()
+    val client = SteamClient(
+        `in`.dragonbra.javasteam.steam.steamclient.configuration.SteamConfiguration.create { it.withHttpClient(SharedHttp.client) }
+    )
     private val callbacks = CallbackManager(client)
     val user: SteamUser = client.getHandler(SteamUser::class.java)!!
     val apps: SteamApps = client.getHandler(SteamApps::class.java)!!

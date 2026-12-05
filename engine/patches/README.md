@@ -6,7 +6,7 @@ Applied in name order by `build_godot_lib.sh` on top of `GODOT_REF`.
 
 The 3.x branch already lets the Android host add arguments: `Godot.getCommandLine()`
 appends `GodotHost.getCommandLine()`, which `GameActivity` overrides to pass
-`--main-pack`, `--mods-path=` and `--retato-game-dir=`.
+`--main-pack`, `--use_immersive` and `--retato-game-dir=`.
 
 ## 0002-android-executable-path.patch
 
@@ -22,6 +22,18 @@ Change in `platform/android/`:
 
 Don't change `_execpath` itself: Godot compares it with `ANDROID_EXEC_PATH` to handle
 restarting the app.
+
+## 0003-release-invalid-method-guard.patch
+
+In release builds `Variant::call_ptr` skips its "method not found" check for built-in
+types, so calling a method on `null` (or any method a built-in type lacks) dereferences
+null and kills the process with SIGSEGV. Brotato is a release build, so a mod that
+touches something the game removed crashes the whole game instead of failing that one
+call. Example: ContentLoader 6.2.3 calls `ItemService.elites.append_array(...)`, and
+Brotato 1.2 has no `ItemService.elites`.
+
+Change in `core/variant_call.cpp`: keep the check in release builds. The call then fails
+quietly, which is how a release GDScript call error behaves anyway.
 
 ## Possibly needed
 

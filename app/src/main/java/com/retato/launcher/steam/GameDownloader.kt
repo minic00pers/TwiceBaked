@@ -40,8 +40,10 @@ class GameDownloader(private val session: SteamSession, private val paths: com.r
         val licenses = session.licenses.await()
         DepotDownloader(
             session.client, licenses,
+            debug = com.retato.launcher.BuildConfig.DEBUG,
             androidEmulation = true, // pick Windows depots even though we run on Android
         ).use { dl ->
+            var failure: Throwable? = null
             dl.addListener(object : IDownloadListener {
                 // depotPercentComplete is a fraction, 0..1.
                 override fun onFileCompleted(depotId: Int, fileName: String, depotPercentComplete: Float) {
@@ -54,12 +56,14 @@ class GameDownloader(private val session: SteamSession, private val paths: com.r
 
                 override fun onDownloadFailed(item: DownloadItem, error: Throwable) {
                     Log.e(TAG, "download item failed: $item", error)
+                    failure = error
                 }
             })
             // verify: re-hash files already on disk rather than trusting their size.
             dl.add(AppItem(BROTATO_APP_ID, installDirectory = gameDir.absolutePath, os = "windows", verify = true))
             dl.finishAdding()
             dl.getCompletion().await()
+            failure?.let { throw it }
         }
         check(pckFile.isFile && pckFile.length() > 0) { "Download finished but Brotato.pck is missing" }
         paths.gameComplete.createNewFile()
