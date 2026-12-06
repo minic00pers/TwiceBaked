@@ -1,16 +1,22 @@
 package com.twicebaked.launcher.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -27,8 +33,8 @@ fun ModBrowserScreen(app: TwiceBakedApp) {
     var tab by remember { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         TabRow(tab) {
-            Tab(tab == 0, { tab = 0 }, text = { Text("Workshop") })
-            Tab(tab == 1, { tab = 1 }, text = { Text("Installed") })
+            Tab(tab == 0, { tab = 0 }, Modifier.height(40.dp), text = { Text("Workshop") })
+            Tab(tab == 1, { tab = 1 }, Modifier.height(40.dp), text = { Text("Installed") })
         }
         if (tab == 0) WorkshopTab(app) else InstalledTab(app.mods)
     }
@@ -86,19 +92,16 @@ private fun WorkshopTab(app: TwiceBakedApp) {
     fun submitSearch() { focus.clearFocus(); load(reset = true) }
     LaunchedEffect(sort) { load(reset = true) }
 
-    Column(Modifier.fillMaxSize().padding(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                search, { search = it }, Modifier.weight(1f), label = { Text("Search") }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submitSearch() }),
-            )
-            Spacer(Modifier.width(8.dp))
-            Button(onClick = { submitSearch() }) { Text("Go") }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        // Search and sort share one line so more of the list fits on short landscape screens.
+        Row(
+            Modifier.padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompactSearchField(search, { search = it }, ::submitSearch, Modifier.weight(1f))
             WorkshopClient.Sort.entries.forEach {
-                FilterChip(sort == it, { sort = it }, label = { Text(it.name) })
+                FilterChip(sort == it, { sort = it }, label = { Text(it.label) })
             }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -119,6 +122,43 @@ private fun WorkshopTab(app: TwiceBakedApp) {
     }
 }
 
+/** A 40dp-tall search box; Material's OutlinedTextField can't go below 56dp. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactSearchField(value: String, onChange: (String) -> Unit, onSearch: () -> Unit, modifier: Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val colors = OutlinedTextFieldDefaults.colors()
+    BasicTextField(
+        value, onChange, modifier.height(40.dp),
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+        interactionSource = interaction,
+    ) { inner ->
+        OutlinedTextFieldDefaults.DecorationBox(
+            value = value, innerTextField = inner, enabled = true, singleLine = true,
+            visualTransformation = VisualTransformation.None, interactionSource = interaction,
+            placeholder = { Text("Search the Workshop") },
+            trailingIcon = {
+                IconButton(onClick = onSearch) { Icon(Icons.Default.Search, "Search") }
+            },
+            colors = colors,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            container = { OutlinedTextFieldDefaults.Container(true, false, interaction, colors = colors) },
+        )
+    }
+}
+
+private val WorkshopClient.Sort.label: String
+    get() = when (this) {
+        WorkshopClient.Sort.Trending -> "Trending"
+        WorkshopClient.Sort.MostSubscribed -> "Most subscribed"
+        WorkshopClient.Sort.Recent -> "Recent"
+        WorkshopClient.Sort.TopRated -> "Top rated"
+    }
+
 private fun formatSize(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024))
     else -> "${maxOf(1, (bytes + 1023) / 1024)} KB"
@@ -126,12 +166,12 @@ private fun formatSize(bytes: Long): String = when {
 
 @Composable
 private fun WorkshopRow(item: WorkshopClient.Item, state: WorkshopClient.Install?, onInstall: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        AsyncImage(item.previewUrl, null, Modifier.size(72.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        AsyncImage(item.previewUrl, null, Modifier.size(60.dp))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.description, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.description, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${item.subscriptions} subscribers · ${formatSize(item.sizeBytes)}", style = MaterialTheme.typography.labelSmall)
             if (state is WorkshopClient.Install.Failed) {
                 Text("Install failed: ${state.reason}", color = MaterialTheme.colorScheme.error,

@@ -8,7 +8,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,6 +20,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -47,25 +53,51 @@ private fun LauncherNav(app: TwiceBakedApp) {
     val nav = rememberNavController()
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
     Scaffold(bottomBar = {
-        NavigationBar {
-            listOf(
-                Triple("home", "Play", Icons.Default.PlayArrow),
-                Triple("mods", "Mods", Icons.Default.Extension),
-                Triple("settings", "Settings", Icons.Default.Settings),
-            ).forEach { (r, label, icon) ->
-                NavigationBarItem(
-                    selected = route == r,
-                    onClick = { nav.navigate(r) { launchSingleTop = true; popUpTo("home") } },
-                    icon = { Icon(icon, null) }, label = { Text(label) },
-                )
-            }
-        }
+        CompactNavBar(route) { r -> nav.navigate(r) { launchSingleTop = true; popUpTo("home") } }
     }) { pad ->
         NavHost(nav, "home", Modifier.padding(pad)) {
             composable("home") { HomeScreen(app, onSignIn = { nav.navigate("login") }) }
             composable("login") { QrLoginScreen(app.steam, onDone = { nav.popBackStack() }) }
             composable("mods") { ModBrowserScreen(app) }
             composable("settings") { SettingsScreen(app) }
+        }
+    }
+}
+
+/**
+ * Bottom navigation with the icon beside its label: 48dp instead of NavigationBar's 80dp,
+ * which matters on a ~470dp-tall landscape screen.
+ */
+@Composable
+private fun CompactNavBar(route: String?, onSelect: (String) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            listOf(
+                Triple("home", "Play", Icons.Default.PlayArrow),
+                Triple("mods", "Mods", Icons.Default.Extension),
+                Triple("settings", "Settings", Icons.Default.Settings),
+            ).forEach { (r, label, icon) ->
+                val selected = route == r
+                val color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(Modifier.weight(1f), Alignment.Center) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .selectable(selected, role = Role.Tab) { onSelect(r) }
+                            .padding(horizontal = 20.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(icon, null, tint = color)
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, color = color, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
         }
     }
 }
