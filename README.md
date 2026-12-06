@@ -27,8 +27,7 @@ runs the game's own `Brotato.pck` on a Godot 3 runtime built for Android ARM64.
   <img src="docs/screenshots/panel.jpg" width="34%" alt="The panel follows the game and hides the HP bar for that character">
 </p>
 
-*Top screen on the left, the AYN Thor's bottom screen on the right. The panel follows the
-game: the second character uses materials as health, so neither screen shows an HP bar.*
+*Top screen on the left, the AYN Thor's bottom screen on the right. The panel shows live stats from the game.*
 
 ## Install
 
