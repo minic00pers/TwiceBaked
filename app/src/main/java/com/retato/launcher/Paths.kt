@@ -25,6 +25,8 @@ class Paths(context: Context) {
      * count a half-finished download as installed.
      */
     val gameComplete = File(gameDir, ".retato-complete")
+    /** Which Steam branch and build the files came from (see InstalledBuild). */
+    val installedBuild = File(gameDir, ".retato-build.json")
     /** DepotDownloader's state folder; its presence means files came from a Steam download. */
     val depotState = File(gameDir, ".DepotDownloader")
 

@@ -38,7 +38,9 @@ class DownloadService : Service() {
         scope.launch {
             val app = application as RetatoApp
             try {
-                app.downloader.download { p ->
+                val branch = intent?.getStringExtra(EXTRA_BRANCH) ?: Branches.PUBLIC
+                val buildId = intent?.getLongExtra(EXTRA_BUILD, 0L) ?: 0L
+                app.downloader.download(branch, buildId) { p ->
                     _status.value = Status.Running(p)
                     val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
                     nm.notify(1, builder.setProgress(100, pct, false).setContentText("$pct%").build())
@@ -60,9 +62,13 @@ class DownloadService : Service() {
 
     companion object {
         private const val CHANNEL = "downloads"
+        private const val EXTRA_BRANCH = "branch"
+        private const val EXTRA_BUILD = "build"
         private val _status = MutableStateFlow<Status>(Status.Idle)
         val status: StateFlow<Status> = _status
-        fun start(context: Context) =
-            context.startForegroundService(Intent(context, DownloadService::class.java))
+        fun start(context: Context, branch: Branch) = context.startForegroundService(
+            Intent(context, DownloadService::class.java)
+                .putExtra(EXTRA_BRANCH, branch.name).putExtra(EXTRA_BUILD, branch.buildId)
+        )
     }
 }

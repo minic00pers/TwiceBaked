@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -21,7 +23,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.retato.launcher.game.GameActivity
+import com.retato.launcher.steam.Branch
+import com.retato.launcher.steam.Branches
 import com.retato.launcher.steam.DownloadService
+import com.retato.launcher.steam.InstalledBuild
 import com.retato.launcher.steam.SteamSession
 import com.retato.launcher.ui.ModBrowserScreen
 import com.retato.launcher.ui.QrLoginScreen
@@ -73,7 +78,22 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
     val scope = rememberCoroutineScope()
     var importStatus by remember { mutableStateOf<String?>(null) }
     var imported by remember { mutableStateOf(false) }
-    val installed = imported || app.downloader.isInstalled || download is DownloadService.Status.Done
+    val downloading = download is DownloadService.Status.Running
+    val installed = !downloading && (imported || app.downloader.isInstalled || download is DownloadService.Status.Done)
+    val installedBuild = remember(download, imported) { app.downloader.installedBuild }
+
+    // Branches come from Steam, so they're only known once signed in.
+    val loggedIn = (steam as? SteamSession.State.LoggedIn)?.takeIf { it.ownsBrotato }
+    var branches by remember { mutableStateOf<List<Branch>>(emptyList()) }
+    var branchError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(loggedIn != null) {
+        if (loggedIn == null) return@LaunchedEffect
+        runCatching { withContext(Dispatchers.IO) { Branches.list(app.steam) } }
+            .onSuccess { branches = it; branchError = null }
+            .onFailure { branchError = "Couldn't load branches: ${it.message}" }
+    }
+    var selectedName by remember { mutableStateOf(installedBuild?.branch ?: Branches.PUBLIC) }
+    val selected = branches.firstOrNull { it.name == selectedName }
 
     // "Pick Brotato.pck on this device": for copying the file over without Steam or adb.
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -88,7 +108,7 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
@@ -106,11 +126,30 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
             else -> {}
         }
 
+        if (installed) InstalledLabel(installedBuild)
+        if (loggedIn != null && !downloading && branches.isNotEmpty()) {
+            BranchPicker(branches, selectedName) { selectedName = it }
+        }
+        branchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+
         when {
-            installed -> Button(onClick = {
-                app.mods.prepareForLaunch()
-                GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
-            }) { Text("Play") }
+            installed -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = {
+                    app.mods.prepareForLaunch()
+                    GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
+                }) { Text("Play") }
+                // Offer the selected branch when it isn't exactly what's on disk. Only changed
+                // files are fetched; an unrecorded install that already matches downloads nothing.
+                if (loggedIn != null && selected != null && !selected.passwordRequired) {
+                    val label = when {
+                        installedBuild == null -> "Update from Steam (${selected.name})"
+                        installedBuild.branch != selected.name -> "Switch to ${selected.name}"
+                        installedBuild.buildId != selected.buildId -> "Update to build ${selected.buildId}"
+                        else -> null
+                    }
+                    if (label != null) OutlinedButton(onClick = { DownloadService.start(context, selected) }) { Text(label) }
+                }
+            }
 
             download is DownloadService.Status.Running -> {
                 val p = (download as DownloadService.Status.Running).progress
@@ -122,7 +161,10 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
             }
 
             steam is SteamSession.State.LoggedIn && (steam as SteamSession.State.LoggedIn).ownsBrotato ->
-                Button(onClick = { DownloadService.start(context) }) { Text("Download from Steam") }
+                Button(
+                    enabled = selected != null && !selected.passwordRequired,
+                    onClick = { selected?.let { DownloadService.start(context, it) } },
+                ) { Text(if (selectedName == Branches.PUBLIC) "Download from Steam" else "Download $selectedName from Steam") }
 
             else -> Button(onClick = onSignIn) { Text("Sign in with Steam (QR code)") }
         }
@@ -138,9 +180,52 @@ private fun HomeScreen(app: RetatoApp, onSignIn: () -> Unit) {
             Text("Download failed: ${it.reason}", color = MaterialTheme.colorScheme.error)
         }
         importStatus?.let { Text(it) }
-        Text(
-            "ReTato doesn't include any game files. You need your own copy of Brotato on Steam.",
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
+}
+
+@Composable
+private fun InstalledLabel(build: InstalledBuild?) {
+    val text = if (build == null) "Game files installed (branch not recorded)"
+    else {
+        val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(build.installedAt))
+        "Installed: ${build.branch} · build ${build.buildId} · $date"
+    }
+    Text(text, style = MaterialTheme.typography.bodyMedium)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BranchPicker(branches: List<Branch>, selected: String, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val current = branches.firstOrNull { it.name == selected }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(
+            current?.let(::branchLabel) ?: selected, {}, readOnly = true, singleLine = true,
+            label = { Text("Steam branch") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).widthIn(min = 360.dp),
+        )
+        ExposedDropdownMenu(open, { open = false }) {
+            branches.forEach { b ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(branchLabel(b))
+                            if (b.description.isNotBlank()) Text(b.description, style = MaterialTheme.typography.bodySmall)
+                            if (b.passwordRequired) Text("Needs a beta password (not supported)", style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    enabled = !b.passwordRequired,
+                    onClick = { onSelect(b.name); open = false },
+                )
+            }
+        }
+    }
+}
+
+private fun branchLabel(b: Branch): String {
+    val date = if (b.timeUpdated > 0)
+        " · " + java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(b.timeUpdated * 1000))
+    else ""
+    return "${b.name} · build ${b.buildId}$date"
 }

@@ -14,10 +14,15 @@ const ASSET_DIR := "user://companion_assets"
 const FONT_PATH := "res://resources/fonts/raw/Anybody-Medium.ttf"
 const SHIELD_ICON := "res://ui/hud/hit_protection_icon.png"
 const MAX_SHOWN_WEAPONS := 6
+# The title-screen logo, rendered once per launch. Kept across launches so the panel can
+# show it while the game is still starting.
+const LOGO_FILE := "logo.png"
+const LOGO_SIZE := Vector2(760, 440)
 
 var _bridge: Object
 var _accum := 0.0
 var _exported := {}  # asset file name -> true, for files written this session
+var _logo_captured := false
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS   # keep updating the panel while paused
@@ -43,6 +48,11 @@ func _snapshot() -> Dictionary:
 		"assets": ProjectSettings.globalize_path(ASSET_DIR),
 		"font": _export_file(FONT_PATH, "font.ttf"),
 	}
+	if scene_name == "TitleScreen" and not _logo_captured:
+		_logo_captured = true
+		_capture_logo(scene)
+	if File.new().file_exists(ASSET_DIR + "/" + LOGO_FILE):
+		state["logo"] = LOGO_FILE
 	var run_data = _autoload("RunData")
 	if run_data == null or _get_or(run_data, "players_data", []).empty():
 		return state
@@ -271,11 +281,43 @@ func _reset_assets() -> void:
 		dir.list_dir_begin(true, true)
 		var f := dir.get_next()
 		while f != "":
-			dir.remove(f)
+			if f != LOGO_FILE:
+				dir.remove(f)
 			f = dir.get_next()
 		dir.list_dir_end()
 	else:
 		dir.make_dir_recursive(ASSET_DIR)
+
+# The main menu shows a logo scene that depends on the chosen key art (Primal Dread's has
+# leaves and a subtitle over the Brotato logo). Render a fresh copy of that scene in an
+# offscreen transparent viewport and save it, cropped to what was drawn.
+func _capture_logo(scene) -> void:
+	var container = scene.find_node("LogoContainer", true, false)
+	if container == null or container.get_child_count() == 0:
+		return
+	var path: String = container.get_child(container.get_child_count() - 1).filename
+	if path == "" or not ResourceLoader.exists(path):
+		return
+	var vp := Viewport.new()
+	vp.size = LOGO_SIZE
+	vp.transparent_bg = true
+	vp.usage = Viewport.USAGE_2D
+	vp.render_target_v_flip = true
+	vp.render_target_update_mode = Viewport.UPDATE_ALWAYS
+	var logo = load(path).instance()
+	add_child(vp)
+	vp.add_child(logo)
+	if logo is Control:
+		logo.rect_size = LOGO_SIZE
+	for i in 3:
+		yield(get_tree(), "idle_frame")
+	var img: Image = vp.get_texture().get_data()
+	vp.queue_free()
+	if img == null:
+		return
+	var used := img.get_used_rect()
+	if used.size.x > 0 and used.size.y > 0:
+		img.get_rect(used).save_png(ASSET_DIR + "/" + LOGO_FILE)
 
 # Writes the texture as PNG once and returns its file name ("" if it can't be read).
 func _export_texture(tex, fallback_id: String) -> String:

@@ -14,7 +14,8 @@ runs the game's own `Brotato.pck` on a Godot 3 runtime built for Android ARM64.
 
 ## Features (planned)
 
-- **Steam sign-in by QR code**, game download with resume and repair
+- **Steam sign-in by QR code**, game download with resume and repair, and a choice of
+  Steam branch (public, beta, ...) with the installed branch and build shown
 - **Native Godot 3 runtime** matching the game's engine version
 - **Second screen** (AYN Thor and other dual-screen devices): HP bar, wave timer,
   weapon icons, and the full Primary / Secondary stats — always visible
