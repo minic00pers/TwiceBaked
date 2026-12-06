@@ -25,6 +25,7 @@ class DownloadService : Service() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var job: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
@@ -35,15 +36,24 @@ class DownloadService : Service() {
             .setOngoing(true)
         startForeground(1, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
-        scope.launch {
+        // One download at a time: two DepotDownloaders in the same folder corrupt each
+        // other's state (one sees the other's saved manifest, declares the game up to date,
+        // and stops the service under the rest).
+        if (job?.isActive == true) return START_NOT_STICKY
+        job = scope.launch {
             val app = application as TwiceBakedApp
             try {
                 val branch = intent?.getStringExtra(EXTRA_BRANCH) ?: Branches.PUBLIC
                 val buildId = intent?.getLongExtra(EXTRA_BUILD, 0L) ?: 0L
+                var lastNotified = -1
                 app.downloader.download(branch, buildId) { p ->
                     _status.value = Status.Running(p)
-                    val pct = if (p.bytesTotal > 0) (p.bytesDone * 100 / p.bytesTotal).toInt() else 0
-                    nm.notify(1, builder.setProgress(100, pct, false).setContentText("$pct%").build())
+                    val pct = p.fraction?.let { (it * 100).toInt() } ?: -1
+                    if (pct != lastNotified) { // a notification per chunk would flood the system
+                        lastNotified = pct
+                        nm.notify(1, builder.setProgress(100, maxOf(pct, 0), pct < 0)
+                            .setContentText(if (pct < 0) p.stage else "${p.stage}: $pct%").build())
+                    }
                 }
                 _status.value = Status.Done
             } catch (e: Exception) {
@@ -66,9 +76,14 @@ class DownloadService : Service() {
         private const val EXTRA_BUILD = "build"
         private val _status = MutableStateFlow<Status>(Status.Idle)
         val status: StateFlow<Status> = _status
-        fun start(context: Context, branch: Branch) = context.startForegroundService(
-            Intent(context, DownloadService::class.java)
-                .putExtra(EXTRA_BRANCH, branch.name).putExtra(EXTRA_BUILD, branch.buildId)
-        )
+        fun start(context: Context, branch: Branch) {
+            if (_status.value is Status.Running) return
+            // Show progress right away: the first real update can take several seconds.
+            _status.value = Status.Running(GameDownloader.Progress("Starting", null))
+            context.startForegroundService(
+                Intent(context, DownloadService::class.java)
+                    .putExtra(EXTRA_BRANCH, branch.name).putExtra(EXTRA_BUILD, branch.buildId)
+            )
+        }
     }
 }

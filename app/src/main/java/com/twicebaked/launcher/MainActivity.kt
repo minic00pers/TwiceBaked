@@ -184,12 +184,7 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
             }
 
             download is DownloadService.Status.Running -> {
-                val p = (download as DownloadService.Status.Running).progress
-                LinearProgressIndicator(
-                    progress = { if (p.bytesTotal > 0) p.bytesDone / p.bytesTotal.toFloat() else 0f },
-                    Modifier.fillMaxWidth(),
-                )
-                Text("Downloading ${p.file}…")
+                DownloadProgress((download as DownloadService.Status.Running).progress)
             }
 
             steam is SteamSession.State.LoggedIn && (steam as SteamSession.State.LoggedIn).ownsBrotato ->
@@ -200,7 +195,7 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
 
             else -> Button(onClick = onSignIn) { Text("Sign in with Steam (QR code)") }
         }
-        if (!installed) {
+        if (!installed && !downloading) {
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Pick Brotato.pck on this device") }
         }
         // Signing in matters even with the game already copied over: DLC ownership and
@@ -212,6 +207,24 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
             Text("Download failed: ${it.reason}", color = MaterialTheme.colorScheme.error)
         }
         importStatus?.let { Text(it) }
+    }
+}
+
+@Composable
+private fun DownloadProgress(p: com.twicebaked.launcher.steam.GameDownloader.Progress) {
+    Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val fraction = p.fraction
+        if (fraction == null) LinearProgressIndicator(Modifier.fillMaxWidth().height(8.dp))
+        else LinearProgressIndicator(progress = { fraction }, Modifier.fillMaxWidth().height(8.dp))
+        Spacer(Modifier.height(8.dp))
+        val mb = p.downloadedBytes / (1024 * 1024)
+        Text(
+            when {
+                fraction == null -> "${p.stage}…"
+                else -> "Downloading ${p.stage}: ${(fraction * 100).toInt()}% · $mb MB"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
     }
 }
 
