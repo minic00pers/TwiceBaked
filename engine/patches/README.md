@@ -47,6 +47,18 @@ Change in `platform/android/os_android.cpp`: register `FileAccessUnix` for
 `/sdcard/Android/data/<package>/`), which native code can open directly. Directory
 listing still goes through `DirAccessJAndroid`.
 
+## 0005-android-track-mouse-mode.patch
+
+`OS_Android::set_mouse_mode` returned early unless a real mouse was the last pointer
+used, so on a touch/gamepad handheld `Input.get_mouse_mode()` stayed `VISIBLE` forever.
+Brotato hides the cursor when the gamepad is in use and checks for `MOUSE_MODE_HIDDEN`
+to decide whether to move gamepad focus itself. Without it, combining weapons in the
+shop deleted the focused weapon and focused nothing, so the gamepad stopped working
+until the pause menu reset focus.
+
+Change in `platform/android/os_android.cpp`: always record the mode; only the pointer
+icon and capture calls still depend on a mouse being present.
+
 ## Possibly needed
 
 - **Custom module stubs**: if Brotato's scripts reference classes from engine modules
