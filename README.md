@@ -13,9 +13,6 @@ AYN Thor.
 [<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png"
       alt="Get it on Obtainium" height="54">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/minic00pers/TwiceBaked)
 
-Add it to [Obtainium](https://github.com/ImranR98/Obtainium) and new versions arrive as
-updates: tap the badge on your device, or add `https://github.com/minic00pers/TwiceBaked`
-in Obtainium by hand.
 
 Inspired by [ff7-recomp-android](https://github.com/bhuiyah/ff7-recomp-android).
 Unlike FF7, Brotato is a Godot game, so there's no machine code to recompile: TwiceBaked
