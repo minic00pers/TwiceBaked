@@ -17,7 +17,7 @@ const MAX_SHOWN_WEAPONS := 6
 # The title-screen logo, rendered once per launch. Kept across launches so the panel can
 # show it while the game is still starting.
 const LOGO_FILE := "logo.png"
-const LOGO_SIZE := Vector2(1600, 800)
+const LOGO_SIZE := Vector2(760, 440)
 
 var _bridge: Object
 var _accum := 0.0
@@ -317,8 +317,6 @@ func _capture_logo(scene) -> void:
 	add_child(vp)
 	vp.add_child(logo)
 	if logo is Control:
-		logo.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		logo.rect_position = Vector2.ZERO
 		logo.rect_size = LOGO_SIZE
 	for i in 3:
 		yield(get_tree(), "idle_frame")
