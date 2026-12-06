@@ -1,19 +1,46 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release signing comes from local.properties (never committed), e.g.
+//   release.storeFile=C:/keys/twicebaked-release.jks
+//   release.storePassword=...   release.keyAlias=twicebaked   release.keyPassword=...
+// Without it, assembleRelease produces an unsigned APK.
+val localProps = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+
 android {
-    namespace = "com.retato.launcher"
+    namespace = "com.twicebaked.launcher"
     compileSdk = 36
     defaultConfig {
-        applicationId = "com.retato.launcher"
+        applicationId = "com.twicebaked.launcher"
         minSdk = 29            // AYN Thor ships Android 13; 29 keeps older handhelds
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += "arm64-v8a" }
+    }
+    signingConfigs {
+        localProps.getProperty("release.storeFile")?.let { path ->
+            create("release") {
+                storeFile = file(path)
+                storePassword = localProps.getProperty("release.storePassword")
+                keyAlias = localProps.getProperty("release.keyAlias")
+                keyPassword = localProps.getProperty("release.keyPassword")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // R8 is off: Godot and the plugins are reached through JNI and reflection.
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

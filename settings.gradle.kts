@@ -9,5 +9,5 @@ dependencyResolutionManagement {
         flatDir { dirs("${rootDir}/engine/out") }
     }
 }
-rootProject.name = "ReTato"
+rootProject.name = "TwiceBaked"
 include(":app", ":godot-plugin")

@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.retato.plugin"
+    namespace = "com.twicebaked.plugin"
     compileSdk = 36
     defaultConfig { minSdk = 29 }
     compileOptions {

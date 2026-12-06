@@ -7,7 +7,7 @@ index 177c6f2..4572f3f 100644
  
  		Map<StringName, _VariantCall::FuncData>::Element *E = _VariantCall::type_funcs[type].functions.find(p_method);
 -#ifdef DEBUG_ENABLED
-+		// ReTato: keep this check in release builds. Without it, calling a method that a
++		// TwiceBaked: keep this check in release builds. Without it, calling a method that a
 +		// built-in type lacks (typically on null, e.g. a mod touching a property the game
 +		// removed) dereferences null and kills the process instead of failing the call.
  		if (!E) {

@@ -18,7 +18,7 @@ index 0b3c022..f2c947a 100644
 -	} else {
 -		set_cursor_shape(cursor_shape);
 -	}
-+	// ReTato: always record the mode, and only skip the pointer calls the device can't do.
++	// TwiceBaked: always record the mode, and only skip the pointer calls the device can't do.
 +	// Upstream returned early unless a real mouse was the last pointer used, so on a
 +	// touch/gamepad handheld get_mouse_mode() stayed VISIBLE forever. Brotato checks for
 +	// MOUSE_MODE_HIDDEN to decide whether the gamepad is driving the UI (e.g. to re-focus

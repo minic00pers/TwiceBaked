@@ -39,7 +39,7 @@ or decompiled code.
    `--mods-path` and loading from a non-Steam path. Note its user-profile file name.
 
 7. **Companion mod fields.** Check the guesses in
-   `companion-mod/mods-unpacked/ReTato-Companion/companion.gd` against the real
+   `companion-mod/mods-unpacked/TwiceBaked-Companion/companion.gd` against the real
    `RunData`, `Utils`, `ProgressData` scripts and the run scene's node names. Fix names
    there.
 
@@ -56,7 +56,7 @@ or decompiled code.
 | PCK format version | 1 (Godot 3) |
 | Encrypted? | No |
 | GDScript bytecode rev | 13 (GDRE). Revision not auto-detected; guessed 3.5.0 (a7aad78). Token + builtin-function tables are identical in 3.5-stable and 3.x tip, so if scripts decompile cleanly with that guess, stock 3.x reads them |
-| Steam calls guarded? | **No, not effectively.** `steam.gd` `_init()` sets `steam` only if `has_singleton("Steam")`, then calls `steam.restartAppIfNecessary(...)` unconditionally → null-instance error with no Steam. → ReTato must provide a `Steam` singleton (stub). |
+| Steam calls guarded? | **No, not effectively.** `steam.gd` `_init()` sets `steam` only if `has_singleton("Steam")`, then calls `steam.restartAppIfNecessary(...)` unconditionally → null-instance error with no Steam. → TwiceBaked must provide a `Steam` singleton (stub). |
 | Native libraries | None (no .gdnlib/.gdns/.dll/.so in the recovered project) |
 | Mod Loader version | 6.3.0 (`mod_loader_store.gd`). Supports `--mods-path` (CLI applied after the options profile) |
 | Windows depot ID | Not hard-coded: `Manifests.gameDepots()` picks Windows/OS-neutral depots plus owned DLC depots from PICS at download time |

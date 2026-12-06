@@ -6,7 +6,7 @@ Applied in name order by `build_godot_lib.sh` on top of `GODOT_REF`.
 
 The 3.x branch already lets the Android host add arguments: `Godot.getCommandLine()`
 appends `GodotHost.getCommandLine()`, which `GameActivity` overrides to pass
-`--main-pack`, `--use_immersive` and `--retato-game-dir=`.
+`--main-pack`, `--use_immersive` and `--twicebaked-game-dir=`.
 
 ## 0002-android-executable-path.patch
 
@@ -15,7 +15,7 @@ Brotato and its Mod Loader find their install folder with
 `OS_Android::ANDROID_EXEC_PATH`, so the folder is meaningless.
 
 Change in `platform/android/`:
-- `java_godot_lib_jni.cpp` (`GodotLib_setup`): read a `--retato-game-dir=<path>` argument
+- `java_godot_lib_jni.cpp` (`GodotLib_setup`): read a `--twicebaked-game-dir=<path>` argument
   from the command line and store it on `OS_Android`.
 - `os_android.cpp` (`get_executable_path`): if set, return `<path>/Brotato.exe`;
   otherwise the current behaviour.
@@ -43,7 +43,7 @@ thousands of tiny reads, which took about 23 s on the AYN Thor. With plain POSIX
 takes about 3 s.
 
 Change in `platform/android/os_android.cpp`: register `FileAccessUnix` for
-`ACCESS_FILESYSTEM`. ReTato only reads its own app folders (internal and
+`ACCESS_FILESYSTEM`. TwiceBaked only reads its own app folders (internal and
 `/sdcard/Android/data/<package>/`), which native code can open directly. Directory
 listing still goes through `DirAccessJAndroid`.
 

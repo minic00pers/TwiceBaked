@@ -3,7 +3,7 @@
 # the app's assets so the launcher can install it.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-out="$here/../app/src/main/assets/ReTato-Companion.zip"
+out="$here/../app/src/main/assets/TwiceBaked-Companion.zip"
 mkdir -p "$(dirname "$out")"
 rm -f "$out"
 (cd "$here" && python -c "

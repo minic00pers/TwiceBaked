@@ -1,33 +1,70 @@
-# ReTato
+# TwiceBaked
+
+*Brotato, twice baked: the game's own files, served on a Godot runtime rebuilt for Android.*
 
 Play your Steam copy of **Brotato** natively on Android handhelds and phones — with
 Steam Workshop mods and a live second-screen panel on dual-screen devices like the
 AYN Thor.
 
-> ReTato contains **no game files**. You need to own Brotato on Steam. ReTato signs in
+> TwiceBaked contains **no game files**. You need to own Brotato on Steam. It signs in
 > to your Steam account with a QR code (scan it in the Steam mobile app — your password
 > is never entered), downloads only the files your account owns, and runs them.
 
 Inspired by [ff7-recomp-android](https://github.com/bhuiyah/ff7-recomp-android).
-Unlike FF7, Brotato is a Godot game, so there's no machine code to recompile: ReTato
+Unlike FF7, Brotato is a Godot game, so there's no machine code to recompile: TwiceBaked
 runs the game's own `Brotato.pck` on a Godot 3 runtime built for Android ARM64.
 
-## Features (planned)
+<p align="center">
+  <img src="docs/screenshots/game2.jpg" width="62%" alt="Brotato running on the AYN Thor's top screen">
+  <img src="docs/screenshots/panel2.jpg" width="34%" alt="TwiceBaked's live stats panel on the bottom screen">
+</p>
+<p align="center">
+  <img src="docs/screenshots/game.jpg" width="62%" alt="A character that uses materials instead of HP">
+  <img src="docs/screenshots/panel.jpg" width="34%" alt="The panel follows the game and hides the HP bar for that character">
+</p>
 
-- **Steam sign-in by QR code**, game download with resume and repair, and a choice of
-  Steam branch (public, beta, ...) with the installed branch and build shown
-- **Native Godot 3 runtime** matching the game's engine version
-- **Second screen** (AYN Thor and other dual-screen devices): HP bar, wave timer,
-  weapon icons, and the full Primary / Secondary stats — always visible
-- **Mod browser**: search and sort Brotato's Steam Workshop, install, update,
-  enable/disable and order mods; loaded by the game's own Godot Mod Loader
-- Controller and touch support
+*Top screen on the left, the AYN Thor's bottom screen on the right. The panel follows the
+game: the second character uses materials as health, so neither screen shows an HP bar.*
+
+## Install
+
+Download the APK from [Releases](../../releases), install it, sign in with the Steam QR
+code, and download the game from the Play tab. Requires Android 10+ on ARM64 and your
+own copy of Brotato on Steam.
+
+## Features
+
+- **Steam sign-in by QR code**: scan it with the Steam mobile app. Your password is never
+  entered, and the sign-in is remembered.
+- **Game download from your own Steam account**, with resume and repair. Pick a Steam
+  branch (public, beta, ...); the home screen shows which branch and build is installed
+  and offers to switch or update. Owned DLC (Abyssal Terrors, Primal Dread) is detected
+  and enabled.
+- **Native Godot 3 runtime** built for Android ARM64 from the engine branch Brotato
+  uses, with a few small patches (see [`engine/patches/`](engine/patches/README.md)).
+- **Steam Workshop mods**: search and sort the Workshop, install, enable/disable,
+  reorder and remove mods. They're loaded by the game's own Godot Mod Loader.
+- **Second screen** on dual-screen handhelds (AYN Thor): a live panel in the game's own
+  style with the HP bar (and Tardigrade shields), wave and timer, equipped weapons as
+  icons, and the full Primary / Secondary stats. Outside a run it shows the title logo.
+  Touching it never takes the controller away from the game.
+- **Controller and touch** support.
+- Progress and achievements (Brotato's challenges) are saved on the device and kept
+  separate from Steam Cloud and Steam achievements.
 
 ## Status
 
-Early scaffold — **not built or tested yet.** Start with
-[`tools/INSPECT_PCK.md`](tools/INSPECT_PCK.md) (Phase 0), then see
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the design and phases.
+Playable. Tested on an **AYN Thor** (Android 13, dual screen): full runs with the base
+game and both DLCs, controller play, Workshop mods, and the second-screen panel.
+Other Android devices (Android 10+, ARM64) should work but haven't been tested; the
+"Compatibility renderer (GLES2)" setting is there for GPUs that struggle with GLES3.
+
+Known limits:
+- Beta branches that need a password aren't supported.
+- A future Brotato build on a newer Godot engine may need TwiceBaked's engine updated first.
+- Single-screen devices get the game only; the stats panel needs a second display.
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for how it works.
 
 ## Layout
 
@@ -36,24 +73,31 @@ Early scaffold — **not built or tested yet.** Start with
 | `app/` | Launcher + game host (Kotlin, Jetpack Compose) |
 | `app/.../steam/` | QR sign-in, ownership check, depot download, Workshop (JavaSteam) |
 | `app/.../game/` | `GameActivity` (Godot host), `SecondScreenPresentation` (bottom screen) |
-| `godot-plugin/` | Godot Android plugin: `ReTatoCompanion` bridge, `Steam` stub |
+| `godot-plugin/` | Godot Android plugin: `TwiceBakedCompanion` bridge, `Steam` stub |
 | `companion-mod/` | GDScript mod that feeds the second screen (zipped into the APK) |
 | `engine/` | Builds `godot-lib.release.aar` from the matching Godot 3.x commit |
-| `tools/` | PC-side inspection guide |
+| `tools/` | Notes from inspecting the game on PC; app icon source and scripts |
 
 ## Building
 
 Requirements: JDK 17, Android SDK (platform 36, build-tools 36.1.0, NDK 29.0.14206865), Python 3 + SCons.
 
 ```bash
-GODOT_REF=<commit from Phase 0> bash engine/build_godot_lib.sh   # once
+bash engine/build_godot_lib.sh        # once: fetches Godot 3.x, applies patches, builds the AAR
 bash companion-mod/build_zip.sh
 ./gradlew :app:assembleDebug
 ```
 
+## License
+
+TwiceBaked's own code is under the [MIT License](LICENSE). It uses Godot and JavaSteam,
+both also MIT. The app icon is a public-domain photo by ZooFari on Wikimedia Commons (see
+[`tools/icon/`](tools/icon/README.md)). Releases are built as described in
+[`docs/RELEASING.md`](docs/RELEASING.md).
+
 ## Legal
 
-Brotato is © Blobfish. ReTato is an unofficial fan project, not affiliated with
+Brotato is © Blobfish. TwiceBaked is an unofficial fan project, not affiliated with
 Blobfish or Valve. An [official mobile version of Brotato](https://play.google.com/store/search?q=brotato&c=apps)
-exists; ReTato is for players who own the Steam version and want its Workshop mods and
+exists; TwiceBaked is for players who own the Steam version and want its Workshop mods and
 handheld features.

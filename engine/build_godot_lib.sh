@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Godot 3.x Android runtime (godot-lib.release.aar) that ReTato embeds.
+# Builds the Godot 3.x Android runtime (godot-lib.release.aar) that TwiceBaked embeds.
 #
 # Set GODOT_REF to the engine commit/tag that matches Brotato's build. Find it with
 # tools/INSPECT_PCK.md (the game log prints "Godot Engine v3.x.y.<status>.<hash>").

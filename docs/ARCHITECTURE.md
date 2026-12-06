@@ -1,4 +1,4 @@
-# ReTato — architecture (Brotato on Android)
+# TwiceBaked — architecture (Brotato on Android)
 
 ## The key difference from FF7Recomp
 
@@ -32,8 +32,8 @@ patch the PCK → launch. No on-device clang needed.
 │        ├─ Godot Mod Loader (already inside Brotato) loads mods/*.zip  │
 │        │    └─ companion-mod (ours) ──► push_state(json)              │
 │        └─ Android plugin singletons (godot-plugin/)                   │
-│             ├─ "ReTatoCompanion"  game ⇄ app bridge                  │
-│             └─ "Steam"             GodotSteam stub (if needed)        │
+│             ├─ "TwiceBakedCompanion"  game ⇄ app bridge              │
+│             └─ "Steam"                GodotSteam stub (if needed)     │
 │                                                                       │
 │  SecondScreenPresentation (bottom screen, AYN Thor display #1)        │
 │   └─ HP bar / wave timer / weapon icons / Primary+Secondary stats     │
@@ -59,11 +59,11 @@ patch the PCK → launch. No on-device clang needed.
 - Verify SHA-1 per chunk (JavaSteam does this), resume on interruption.
 - JavaSteam leaves several runtime libraries to the app; without them the download
   crashes: BouncyCastle (`bcprov-jdk18on`, and Android's built-in "BC" provider must be
-  replaced, see `RetatoApp.installFullBouncyCastle`), `zstd-jni` (the `@aar`) and
+  replaced, see `TwiceBakedApp.installFullBouncyCastle`), `zstd-jni` (the `@aar`) and
   `org.tukaani:xz`.
 - DepotDownloader preallocates files and saves its manifest before chunks land, so an
   interrupted download leaves full-size zero-filled files it later treats as up to date.
-  ReTato writes `.retato-complete` only after success; when that marker is missing, it deletes
+  TwiceBaked writes `.twicebaked-complete` only after success; when that marker is missing, it deletes
   `.DepotDownloader/` before downloading again.
 - Alternative path: "Pick my Brotato folder" (SAF) for users who copy files over USB.
 
@@ -91,12 +91,13 @@ patch the PCK → launch. No on-device clang needed.
 - `steam.gd` checks `Engine.has_singleton("Steam")` but then calls Steam methods
   unconditionally, so with no Steam singleton it hits null-instance errors. Falling back
   to `local.gd` isn't attractive either: it treats DLC as not owned.
-- So ReTato registers an Android plugin singleton named `Steam` that answers the calls
+- So TwiceBaked registers an Android plugin singleton named `Steam` that answers the calls
   `steam.gd` makes, with the same names and argument counts:
   `restartAppIfNecessary` → false, `steamInitEx` → `{status: 0}`, `isSubscribed` → true
   (ownership already checked at sign-in), `isDLCInstalled(app_id)` → from the account's
-  real licenses (Abyssal Terrors 2868390, Primal Dread 4498220), and achievements queued
-  for JavaSteam (`SteamUserStats`), off by default.
+  real licenses (Abyssal Terrors 2868390, Primal Dread 4498220), and achievements kept on
+  the device only (`AchievementStore`). They are never sent to Steam: progress on the
+  device stays separate from Steam achievements and Steam Cloud, by choice.
 - Return types must be ones Godot 3's JNI bridge converts: `org.godotengine.godot.Dictionary`
   for dictionaries, primitives / `String`, and arrays.
 
@@ -115,8 +116,8 @@ patch the PCK → launch. No on-device clang needed.
 - Brotato's Mod Loader uses its "steam" options profile (`steam_workshop_enabled`), which
   ignores `--mods-path` and loads zips from `<game dir>/../../workshop/content/<app id>/<item>/`,
   reading the app id from `<game dir>/steam_data.json`, and only for items listed by
-  `Steam.getSubscribedItems()`. So ReTato lays out its storage like a Steam library:
-  - `files/steamapps/common/Brotato/` — Brotato.pck (+ steam_data.json, written by ReTato)
+  `Steam.getSubscribedItems()`. So TwiceBaked lays out its storage like a Steam library:
+  - `files/steamapps/common/Brotato/` — Brotato.pck (+ steam_data.json, written by TwiceBaked)
   - `files/steamapps/workshop/content/1942280/1..N/` — rebuilt before every launch by
     `ModManager.prepareForLaunch()`: `1` = companion mod, `2..N` = enabled mods.
   - Real Workshop IDs (~3 billion) don't fit the 32-bit `int[]` Godot 3's JNI can return,
@@ -129,7 +130,7 @@ patch the PCK → launch. No on-device clang needed.
   `android.app.Presentation` on it while `GameActivity` owns the top screen.
 - Data source: our **companion mod** (`companion-mod/`), loaded by Mod Loader like any
   other mod, reads `RunData` each ~250 ms and calls
-  `Engine.get_singleton("ReTatoCompanion").push_state(json)`.
+  `Engine.get_singleton("TwiceBakedCompanion").push_state(json)`.
 - Bottom screen shows, in the game's own look: the HP bar (purple with the shield
   count while Tardigrade hit protection is up), wave + timer, the first six weapons as
   icons on tier-colored slots (with a "+N" badge when more are equipped), and the pause
@@ -137,24 +138,24 @@ patch the PCK → launch. No on-device clang needed.
 - Values, labels and colors are computed by the companion mod the same way the game's
   stat screen does. Icons and the game's font are written to `user://companion_assets/`
   (cleared at each launch) and the snapshot refers to them by file name, so nothing
-  from the game ships with ReTato.
+  from the game ships with TwiceBaked.
 - The panel window is `FLAG_NOT_FOCUSABLE`: touching it never takes key focus from the
   game, so the gamepad keeps driving the top screen.
 - Setting "Use the second screen" off releases the display for other apps.
-- Single-screen phones: a swipe-in overlay shows the same panel.
+- Single-screen devices: no panel (a swipe-in overlay is a possible later addition).
 
 ## Phases
 
 | Phase | Goal | Done when |
 |---|---|---|
-| 0 | **Feasibility on PC** | `tools/INSPECT_PCK.md` filled in: engine commit, modules, Steam usage |
+| 0 | **Feasibility on PC** ✅ | `tools/INSPECT_PCK.md` filled in: engine commit, modules, Steam usage |
 | 1 | Engine boots Brotato ✅ | `Brotato.pck` copied manually via adb, game reaches main menu on device (AYN Thor, 2026-12-04) |
 | 2 | Steam QR + download ✅ | Fresh install → sign in → download → main menu, no adb (verified 2026-12-04; pck SHA-1 matches the PC copy) |
-| 3 | Controls & polish | Controller + touch, resolution/scaling, saves in app storage, cloud-save optional |
-| 4 | Second screen | Live stats on Thor bottom screen |
-| 5 | Mod browser | Browse, download, enable, reorder Workshop mods; mods load in game |
+| 3 | Controls & polish ✅ | Controller + touch, resolution/scaling, saves in app storage (no Steam Cloud, by choice) |
+| 4 | Second screen ✅ | Live stats on Thor bottom screen |
+| 5 | Mod browser ✅ | Browse, download, enable, reorder Workshop mods; mods load in game |
 
-Phase 1 is the real risk; everything else is ordinary Android work.
+All phases are done; TwiceBaked is playable on the AYN Thor.
 
 ## Risks
 

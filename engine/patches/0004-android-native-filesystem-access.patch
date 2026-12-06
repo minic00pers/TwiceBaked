@@ -7,8 +7,8 @@ index 3099761..0b3c022 100644
  #endif
  	FileAccess::make_default<FileAccessUnix>(FileAccess::ACCESS_USERDATA);
 -	FileAccess::make_default<FileAccessFilesystemJAndroid>(FileAccess::ACCESS_FILESYSTEM);
-+	// ReTato: read absolute paths with plain POSIX I/O. The JNI-backed reader makes one Java
-+	// call per read, and loading Brotato's pck (thousands of tiny reads) took ~23 s. ReTato
++	// TwiceBaked: read absolute paths with plain POSIX I/O. The JNI-backed reader makes one Java
++	// call per read, and loading Brotato's pck (thousands of tiny reads) took ~23 s. TwiceBaked
 +	// only reads its own app folders, which native code can open directly.
 +	FileAccess::make_default<FileAccessUnix>(FileAccess::ACCESS_FILESYSTEM);
  

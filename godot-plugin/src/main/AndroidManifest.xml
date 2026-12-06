@@ -3,12 +3,12 @@
     <application>
         <!-- Godot 3 "v1" Android plugins: each becomes an Engine singleton by this name. -->
         <meta-data
-            android:name="org.godotengine.plugin.v1.ReTatoCompanion"
-            android:value="com.retato.plugin.CompanionPlugin" />
+            android:name="org.godotengine.plugin.v1.TwiceBakedCompanion"
+            android:value="com.twicebaked.plugin.CompanionPlugin" />
         <!-- Required: Brotato's steam.gd calls Steam unconditionally, and the Steam pack's
              "steam" feature tag selects it on Android. See tools/INSPECT_PCK.md. -->
         <meta-data
             android:name="org.godotengine.plugin.v1.Steam"
-            android:value="com.retato.plugin.SteamStubPlugin" />
+            android:value="com.twicebaked.plugin.SteamStubPlugin" />
     </application>
 </manifest>
