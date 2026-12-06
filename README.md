@@ -10,6 +10,13 @@ AYN Thor.
 > to your Steam account with a QR code (scan it in the Steam mobile app — your password
 > is never entered), downloads only the files your account owns, and runs them.
 
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png"
+      alt="Get it on Obtainium" height="54">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/minic00pers/TwiceBaked)
+
+Add it to [Obtainium](https://github.com/ImranR98/Obtainium) and new versions arrive as
+updates: tap the badge on your device, or add `https://github.com/minic00pers/TwiceBaked`
+in Obtainium by hand.
+
 Inspired by [ff7-recomp-android](https://github.com/bhuiyah/ff7-recomp-android).
 Unlike FF7, Brotato is a Godot game, so there's no machine code to recompile: TwiceBaked
 runs the game's own `Brotato.pck` on a Godot 3 runtime built for Android ARM64.
@@ -28,7 +35,8 @@ game: the second character uses materials as health, so neither screen shows an 
 
 ## Install
 
-Download the APK from [Releases](../../releases), install it, sign in with the Steam QR
+Download the APK from [Releases](../../releases) (or add the repo to Obtainium, above),
+install it, sign in with the Steam QR
 code, and download the game from the Play tab. Requires Android 10+ on ARM64 and your
 own copy of Brotato on Steam.
 
