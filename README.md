@@ -16,8 +16,8 @@ runs the game's own `Brotato.pck` on a Godot 3 runtime built for Android ARM64.
 
 - **Steam sign-in by QR code**, game download with resume and repair
 - **Native Godot 3 runtime** matching the game's engine version
-- **Second screen** (AYN Thor and other dual-screen devices): wave timer, HP/XP,
-  materials, full stats, weapons, items, and touch buttons — always visible
+- **Second screen** (AYN Thor and other dual-screen devices): HP bar, wave timer,
+  weapon icons, and the full Primary / Secondary stats — always visible
 - **Mod browser**: search and sort Brotato's Steam Workshop, install, update,
   enable/disable and order mods; loaded by the game's own Godot Mod Loader
 - Controller and touch support

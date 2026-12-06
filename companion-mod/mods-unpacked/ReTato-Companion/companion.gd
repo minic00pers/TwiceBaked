@@ -4,24 +4,29 @@ extends Node
 # Checked against Brotato 1.2.0.6 (multiplayer API: everything takes a player_index).
 # Lookups still go through _get_or()/_call_or() so a future game update shows a blank
 # field instead of crashing the game.
+#
+# Pictures (weapon and stat icons) and the game's font are copied once into ASSET_DIR,
+# and the snapshot refers to them by file name. Nothing from the game ships with ReTato.
 
 const PUSH_INTERVAL := 0.25
 const PROTOCOL_VERSION := 1
+const ASSET_DIR := "user://companion_assets"
+const FONT_PATH := "res://resources/fonts/raw/Anybody-Medium.ttf"
+const SHIELD_ICON := "res://ui/hud/hit_protection_icon.png"
+const MAX_SHOWN_WEAPONS := 6
 
 var _bridge: Object
 var _accum := 0.0
-var _speed_up := false
-const SPEED_UP_SCALE := 1.5
+var _exported := {}  # asset file name -> true, for files written this session
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS   # keep updating the panel while paused
 	_bridge = Engine.get_singleton("ReTatoCompanion")
 	if _bridge.protocol_version() != PROTOCOL_VERSION:
 		push_warning("ReTato: companion protocol mismatch")
-	_bridge.connect("command", self, "_on_command")
+	_reset_assets()
 
 func _process(delta: float) -> void:
-	_apply_speed()
 	_accum += delta
 	if _accum < PUSH_INTERVAL:
 		return
@@ -35,24 +40,20 @@ func _snapshot() -> Dictionary:
 		"v": PROTOCOL_VERSION,
 		"scene": _scene_kind(scene_name),
 		"paused": get_tree().paused,
-		"auto_aim": _auto_aim(),
-		"speed_up": _speed_up,
+		"assets": ProjectSettings.globalize_path(ASSET_DIR),
+		"font": _export_file(FONT_PATH, "font.ttf"),
 	}
 	var run_data = _autoload("RunData")
 	if run_data == null or _get_or(run_data, "players_data", []).empty():
 		return state
 	var p := 0  # player 1; the panel follows the local first player in co-op
-	state["wave"] = _get_or(run_data, "current_wave", 0)
-	state["materials"] = _call_or(run_data, "get_player_gold", [p], 0)
-	state["hp"] = _call_or(run_data, "get_player_current_health", [p], 0)
-	state["max_hp"] = _call_or(run_data, "get_player_max_health", [p], 0)
-	state["level"] = _call_or(run_data, "get_player_level", [p], 0)
-	state["xp"] = int(_call_or(run_data, "get_player_xp", [p], 0))
-	state["xp_next"] = int(_call_or(run_data, "get_next_level_xp_needed", [p], 0))
-	state["wave_time_left"] = _wave_time_left(run_data)
-	state["stats"] = _stats(p)
-	state["weapons"] = _named_list(_call_or(run_data, "get_player_weapons_ref", [p], []))
-	state["items"] = _item_counts(_call_or(run_data, "get_player_items_ref", [p], []))
+	var wave = _get_or(run_data, "current_wave", 0)
+	state["wave"] = wave
+	state["wave_label"] = _wave_label(wave)
+	state["wave_time_left"] = _wave_time_left(scene, scene_name)
+	_add_health(state, run_data, scene, scene_name, p)
+	_add_weapons(state, run_data, p)
+	_add_stats(state, p)
 	return state
 
 func _scene_kind(n: String) -> String:
@@ -62,105 +63,256 @@ func _scene_kind(n: String) -> String:
 		"TitleScreen": return "menu"
 		_: return n.to_lower()
 
-# --- stats shown on the panel; keys are Brotato stat ids, labels are ours -------------
-const STATS := [
-	["stat_max_hp", "Max HP"], ["stat_hp_regeneration", "HP Regen"],
-	["stat_lifesteal", "% Life Steal"], ["stat_percent_damage", "% Damage"],
-	["stat_melee_damage", "Melee Dmg"], ["stat_ranged_damage", "Ranged Dmg"],
-	["stat_elemental_damage", "Elemental Dmg"], ["stat_attack_speed", "% Atk Speed"],
-	["stat_crit_chance", "% Crit"], ["stat_engineering", "Engineering"],
-	["stat_range", "Range"], ["stat_armor", "Armor"], ["stat_dodge", "% Dodge"],
-	["stat_speed", "% Speed"], ["stat_luck", "Luck"], ["stat_harvesting", "Harvesting"],
-]
+# --- top row: health bar, wave and timer, weapons ------------------------------------
 
-const CAPPED_STATS := ["stat_max_hp", "stat_speed", "stat_dodge", "stat_crit_chance", "stat_curse"]
+func _wave_label(wave) -> String:
+	var text = _autoload("Text")
+	if text and text.has_method("text"):
+		return str(text.text("WAVE", [str(wave)])).to_upper()
+	return (tr("WAVE") + " " + str(wave)).to_upper()
 
-func _stats(p: int) -> Array:
-	var out := []
-	var utils = _autoload("Utils")
-	var keys = _autoload("Keys")
-	if utils == null or keys == null:
-		return out
-	for s in STATS:
-		# Stats are keyed by hash (Keys.<id>_hash). Only a few stats have caps, and
-		# get_capped_stat logs an error for the rest.
-		var hsh = _get_or(keys, s[0] + "_hash", null)
-		if hsh == null:
-			continue
-		var fn := "get_capped_stat" if s[0] in CAPPED_STATS else "get_stat"
-		var v = _call_or(utils, fn, [hsh, p], 0)
-		out.append({"name": s[1], "value": str(int(round(v)))})
-	return out
-
-func _wave_time_left(run_data) -> float:
-	var timer = _get_or(run_data, "wave_timer", null)
+# Same number as the HUD timer (ui_wave_timer.gd): seconds left, rounded up.
+# -1 outside a wave, where the HUD shows no timer.
+func _wave_time_left(scene, scene_name: String) -> int:
+	if scene_name != "Main":
+		return -1
+	var timer = _get_or(scene, "_wave_timer", null)
 	if timer is Timer and is_instance_valid(timer):
-		return timer.time_left
-	return 0.0
+		return int(ceil(timer.time_left))
+	return -1
 
-func _named_list(arr) -> Array:
-	var out := []
-	for w in arr:
-		out.append({"name": tr(str(_get_or(w, "name", "?"))), "tier": _get_or(w, "tier", 0)})
-	return out
+# Mirrors PlayerUIElements.update_hud: the bar, its "13 / 15" label, and the
+# Tardigrade hit-protection counter that turns the bar purple.
+func _add_health(state: Dictionary, run_data, scene, scene_name: String, p: int) -> void:
+	var hp = _call_or(run_data, "get_player_current_health", [p], 0)
+	var max_hp = _call_or(run_data, "get_player_max_health", [p], 0)
+	var shields = 0
+	var keys = _autoload("Keys")
+	var player = null
+	if scene_name == "Main":
+		var players = _get_or(scene, "_players", [])
+		if players is Array and players.size() > p and is_instance_valid(players[p]):
+			player = players[p]
+	if player != null:
+		var cur = _get_or(player, "current_stats", null)
+		var mx = _get_or(player, "max_stats", null)
+		hp = _get_or(cur, "health", hp)
+		max_hp = _get_or(mx, "health", max_hp)
+		shields = _get_or(player, "_hit_protection", 0)
+	elif keys:
+		# Between waves the player node is gone; show what the next wave starts with.
+		shields = _call_or(run_data, "get_player_effect", [_get_or(keys, "hit_protection_hash", 0), p], 0)
+	state["hp"] = int(max(hp, 0))
+	state["max_hp"] = int(max_hp)
+	state["shields"] = int(shields)
+	if shields > 0 and ResourceLoader.exists(SHIELD_ICON):
+		state["shield_icon"] = _export_texture(load(SHIELD_ICON), "hit_protection")
+	if keys:
+		state["hp_label"] = _call_or(run_data, "get_player_effect", [_get_or(keys, "die_in_one_hit_hash", 0), p], 0) != 1
+	if player != null and player.has_method("uses_materials_as_health"):
+		state["hp_bar"] = not player.uses_materials_as_health()
 
-func _item_counts(arr) -> Array:
-	var counts := {}
-	var order := []
-	for it in arr:
-		var n := tr(str(_get_or(it, "name", "?")))
-		if not counts.has(n):
-			order.append(n)
-		counts[n] = counts.get(n, 0) + 1
-	var out := []
-	for n in order:
-		out.append({"name": n, "count": counts[n]})
-	return out
+func _add_weapons(state: Dictionary, run_data, p: int) -> void:
+	var weapons = _call_or(run_data, "get_player_weapons_ref", [p], [])
+	var shown := []
+	for w in weapons:
+		if shown.size() >= MAX_SHOWN_WEAPONS:
+			break
+		var tier = _get_or(w, "tier", 0)
+		shown.append({
+			"icon": _export_texture(_get_or(w, "icon", null), str(_get_or(w, "my_id", ""))),
+			"tier": tier,
+			"color": _tier_color(tier),
+		})
+	state["weapons"] = shown
+	state["weapon_count"] = weapons.size()
+	var keys = _autoload("Keys")
+	if keys:
+		state["weapon_slots"] = int(_call_or(run_data, "get_player_effect", [_get_or(keys, "weapon_slot_hash", 0), p], 6))
 
-# --- commands from the bottom-screen touch buttons -----------------------------------
-func _on_command(name: String, arg: String) -> void:
-	match name:
-		"pause":
-			# main.gd opens its pause menu on Input.is_action_just_released("ui_pause").
-			_tap_action("ui_pause")
-		"toggle_auto_aim":
-			var progress = _autoload("ProgressData")
-			if progress:
-				var s = _get_or(progress, "settings", {})
-				if s is Dictionary and s.has("manual_aim"):
-					s["manual_aim"] = not s["manual_aim"]
-		"toggle_speed":
-			_speed_up = not _speed_up
-			_apply_speed()
+# Inventory slot background, as ItemService.change_inventory_element_stylebox_from_tier.
+# Common weapons have no tier color; "" tells the panel to use its neutral slot.
+func _tier_color(tier: int) -> String:
+	var items = _autoload("ItemService")
+	if items == null or not items.has_method("get_color_from_tier"):
+		return ""
+	var c: Color = items.get_color_from_tier(tier)
+	return "" if c == Color.white else c.to_html(false)
 
-# Speed-up only applies during waves; menus and the shop stay at normal speed.
-func _apply_speed() -> void:
-	var scene := get_tree().current_scene
-	var want := SPEED_UP_SCALE if _speed_up and scene and scene.name == "Main" else 1.0
-	if Engine.time_scale != want:
-		Engine.time_scale = want
+# --- stats, laid out like the pause screen's Primary / Secondary tabs ----------------
+# [key, label key (or ""), reverse]. Hidden rows from stats_container.tscn are left out.
 
-# The game's setting is "manual_aim"; auto-aim is its opposite.
-func _auto_aim() -> bool:
+const PRIMARY_LEFT := ["STAT_MAX_HP", "STAT_HP_REGENERATION", "STAT_LIFESTEAL",
+	"STAT_PERCENT_DAMAGE", "STAT_MELEE_DAMAGE", "STAT_RANGED_DAMAGE",
+	"STAT_ELEMENTAL_DAMAGE", "STAT_ATTACK_SPEED"]
+const PRIMARY_RIGHT := ["STAT_CRIT_CHANCE", "STAT_ENGINEERING", "STAT_RANGE", "STAT_ARMOR",
+	"STAT_DODGE", "STAT_SPEED", "STAT_LUCK", "STAT_HARVESTING"]
+const SECONDARY_LEFT := [
+	["CONSUMABLE_HEAL", "", false], ["heal_when_pickup_gold", "CHANCE_HEAL_ON_GOLD", false],
+	["XP_GAIN", "", false], ["PICKUP_RANGE", "", false], ["ITEMS_PRICE", "", true],
+	["EXPLOSION_DAMAGE", "", false], ["EXPLOSION_SIZE", "", false], ["BOUNCE", "", false],
+	["PIERCING", "", false], ["PIERCING_DAMAGE", "", false], ["DAMAGE_AGAINST_BOSSES", "", false]]
+const SECONDARY_RIGHT := [
+	["STRUCTURE_ATTACK_SPEED", "", false], ["STRUCTURE_RANGE", "", false],
+	["BURNING_COOLDOWN_REDUCTION", "", false], ["BURNING_SPREAD", "", false],
+	["KNOCKBACK", "", false], ["CHANCE_DOUBLE_GOLD", "", false], ["FREE_REROLLS", "", false],
+	["TREES", "", false], ["NUMBER_OF_ENEMIES", "PCT_NUMBER_OF_ENEMIES", false],
+	["ENEMY_SPEED", "PCT_ENEMY_SPEED", true], ["REROLL_PRICE", "", true]]
+
+func _add_stats(state: Dictionary, p: int) -> void:
+	var keys = _autoload("Keys")
+	var utils = _autoload("Utils")
+	if keys == null or utils == null:
+		return
 	var progress = _autoload("ProgressData")
-	var s = _get_or(progress, "settings", {}) if progress else {}
-	return not (s is Dictionary and s.get("manual_aim", false))
+	var primary_left := []
+	var primary_right := []
+	for k in PRIMARY_LEFT:
+		primary_left.append(_primary_stat(k, p))
+	for k in PRIMARY_RIGHT:
+		primary_right.append(_primary_stat(k, p))
+	# DLC stats sit at the top of the primary list in the game; the panel puts Evolution
+	# above the left column and Curse above the right one.
+	if progress and _call_or(progress, "is_evolution_active", [], false):
+		state["evolution"] = _primary_stat("STAT_EVOLUTION", p)
+	if progress and _call_or(progress, "is_curse_active", [], false):
+		state["curse"] = _primary_stat("STAT_CURSE", p)
+	var secondary_left := []
+	var secondary_right := []
+	for s in SECONDARY_LEFT:
+		secondary_left.append(_secondary_stat(s[0], s[1], s[2], p))
+	for s in SECONDARY_RIGHT:
+		secondary_right.append(_secondary_stat(s[0], s[1], s[2], p))
+	state["primary"] = [primary_left, primary_right]
+	state["secondary"] = [secondary_left, secondary_right]
 
-func _tap_action(action: String) -> void:
-	var ev := InputEventAction.new()
-	ev.action = action
-	ev.pressed = true
-	Input.parse_input_event(ev)
-	yield(get_tree().create_timer(0.05, true), "timeout")
-	var up := InputEventAction.new()
-	up.action = action
-	up.pressed = false
-	Input.parse_input_event(up)
+# Mirrors StatContainer.update_player_stat: value text with caps, and its colors.
+func _primary_stat(key: String, p: int) -> Dictionary:
+	var keys = _autoload("Keys")
+	var run_data = _autoload("RunData")
+	var hsh: int = keys.generate_hash(key.to_lower())
+	var v: float = _autoload("Utils").get_stat(hsh, p)
+	var text := str(int(v))
+	var cap_effect := ""
+	match key:
+		"STAT_DODGE":
+			var cap = run_data.get_player_effect(keys.dodge_cap_hash, p)
+			if cap < v or cap < 60:
+				text += " | " + str(int(cap))
+		"STAT_MAX_HP": cap_effect = "hp_cap_hash"
+		"STAT_SPEED": cap_effect = "speed_cap_hash"
+		"STAT_CRIT_CHANCE": cap_effect = "crit_chance_cap_hash"
+		"STAT_CURSE":
+			if v < 0.0:
+				text += " | " + str(int(run_data.get_player_effect(keys.curse_cap_hash, p)))
+		"STAT_EVOLUTION":
+			if v < 0.0:
+				text = str(int(abs(v)))
+	if cap_effect != "":
+		var cap = run_data.get_player_effect(_get_or(keys, cap_effect, 0), p)
+		if cap < _get_or(_autoload("Utils"), "LARGE_NUMBER", 1e9):
+			text += " | " + str(int(cap))
+
+	var stat = _call_or(_autoload("ItemService"), "get_stat", [hsh], null)
+	var color := _value_color(v, false)
+	var out := {"label": tr(key), "value": text}
+	if stat:
+		out["icon"] = _export_texture(_get_or(stat, "small_icon", null), key.to_lower())
+		var over: Color = _get_or(stat, "color_override", Color.black)
+		var neg: Color = _get_or(stat, "negative_color_override", Color.black)
+		if over != Color.black and _get_or(stat, "has_negative_color_override", false):
+			out["bar"] = v
+			out["bar_pos"] = over.to_html(false)
+			out["bar_neg"] = neg.to_html(false)
+			if key == "STAT_EVOLUTION" and run_data.is_dual_evolution(p):
+				color = "ffffff"
+				out["dual"] = true
+			elif v > 0:
+				color = over.to_html(false)
+			elif v < 0:
+				color = neg.to_html(false)
+			else:
+				color = "ffffff"
+		elif over != Color.black:
+			color = over.to_html(false)
+	out["color"] = color
+	return out
+
+# Mirrors SecondaryStatContainer.update_player_stat.
+func _secondary_stat(key: String, label_key: String, reverse: bool, p: int) -> Dictionary:
+	var keys = _autoload("Keys")
+	var hsh: int = keys.generate_hash(key.to_lower())
+	var v = _autoload("Utils").get_stat(hsh, p)
+	if key == "STRUCTURE_ATTACK_SPEED":
+		v = _call_or(_autoload("WeaponService"), "get_structure_attack_speed", [p], v)
+	var text := str(int(v))
+	if key == "ENEMY_SPEED" and v < Unit.MIN_ENEMY_SPEED:
+		text += " | " + str(Unit.MIN_ENEMY_SPEED)
+	return {
+		"label": tr(label_key if label_key != "" else key),
+		"value": text,
+		"color": _value_color(v, reverse),
+	}
+
+func _value_color(v: float, reverse: bool) -> String:
+	var settings = _get_or(_autoload("ProgressData"), "settings", {})
+	if (v > 0 and not reverse) or (v < 0 and reverse):
+		return Color(settings.get("color_positive", "00ff00")).to_html(false)
+	if (v < 0 and not reverse) or (v > 0 and reverse):
+		return Color(settings.get("color_negative", "ff0000")).to_html(false)
+	return "ffffff"
+
+# --- assets --------------------------------------------------------------------------
+
+# Start each launch with an empty folder, so a game or mod update can't leave stale art.
+func _reset_assets() -> void:
+	var dir := Directory.new()
+	if dir.open(ASSET_DIR) == OK:
+		dir.list_dir_begin(true, true)
+		var f := dir.get_next()
+		while f != "":
+			dir.remove(f)
+			f = dir.get_next()
+		dir.list_dir_end()
+	else:
+		dir.make_dir_recursive(ASSET_DIR)
+
+# Writes the texture as PNG once and returns its file name ("" if it can't be read).
+func _export_texture(tex, fallback_id: String) -> String:
+	if not (tex is Texture):
+		return ""
+	var id: String = tex.resource_path if tex.resource_path != "" else fallback_id
+	if id == "":
+		return ""
+	var name := "%x.png" % hash(id)
+	if _exported.has(name):
+		return name if _exported[name] else ""
+	var img: Image = tex.get_data()
+	var ok := false
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		ok = not img.is_compressed() and img.save_png(ASSET_DIR + "/" + name) == OK
+	_exported[name] = ok
+	return name if ok else ""
+
+func _export_file(src: String, name: String) -> String:
+	if _exported.has(name):
+		return name if _exported[name] else ""
+	var ok := false
+	var f := File.new()
+	if f.open(src, File.READ) == OK:
+		var bytes := f.get_buffer(f.get_len())
+		f.close()
+		var out := File.new()
+		if out.open(ASSET_DIR + "/" + name, File.WRITE) == OK:
+			out.store_buffer(bytes)
+			out.close()
+			ok = true
+	_exported[name] = ok
+	return name if ok else ""
 
 # --- defensive helpers ---------------------------------------------------------------
-func _has_autoload(n: String) -> bool:
-	return get_tree().root.has_node(n)
-
 func _autoload(n: String):
 	return get_tree().root.get_node_or_null(n)
 

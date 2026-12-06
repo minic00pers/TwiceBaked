@@ -36,7 +36,7 @@ patch the PCK → launch. No on-device clang needed.
 │             └─ "Steam"             GodotSteam stub (if needed)        │
 │                                                                       │
 │  SecondScreenPresentation (bottom screen, AYN Thor display #1)        │
-│   └─ stats / items / weapons / wave timer / touch buttons             │
+│   └─ HP bar / wave timer / weapon icons / Primary+Secondary stats     │
 └───────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -130,11 +130,16 @@ patch the PCK → launch. No on-device clang needed.
 - Data source: our **companion mod** (`companion-mod/`), loaded by Mod Loader like any
   other mod, reads `RunData` each ~250 ms and calls
   `Engine.get_singleton("ReTatoCompanion").push_state(json)`.
-- Bottom screen shows: HP / XP / materials, wave + timer, character stats
-  (the in-game stats panel, permanently visible), weapons and items with tooltips,
-  and touch buttons (pause, toggle auto-aim, speed, screenshot).
-- Touch buttons go back to the game via `ReTatoCompanion` signals
-  (`emit_signal("command", "pause")`) that the companion mod listens to.
+- Bottom screen shows, in the game's own look: the HP bar (purple with the shield
+  count while Tardigrade hit protection is up), wave + timer, the first six weapons as
+  icons on tier-colored slots (with a "+N" badge when more are equipped), and the pause
+  screen's Primary / Secondary stat pages, switched by touch.
+- Values, labels and colors are computed by the companion mod the same way the game's
+  stat screen does. Icons and the game's font are written to `user://companion_assets/`
+  (cleared at each launch) and the snapshot refers to them by file name, so nothing
+  from the game ships with ReTato.
+- The panel window is `FLAG_NOT_FOCUSABLE`: touching it never takes key focus from the
+  game, so the gamepad keeps driving the top screen.
 - Setting "Use the second screen" off releases the display for other apps.
 - Single-screen phones: a swipe-in overlay shows the same panel.
 
@@ -146,7 +151,7 @@ patch the PCK → launch. No on-device clang needed.
 | 1 | Engine boots Brotato ✅ | `Brotato.pck` copied manually via adb, game reaches main menu on device (AYN Thor, 2026-12-04) |
 | 2 | Steam QR + download ✅ | Fresh install → sign in → download → main menu, no adb (verified 2026-12-04; pck SHA-1 matches the PC copy) |
 | 3 | Controls & polish | Controller + touch, resolution/scaling, saves in app storage, cloud-save optional |
-| 4 | Second screen | Live stats on Thor bottom screen, touch buttons work |
+| 4 | Second screen | Live stats on Thor bottom screen |
 | 5 | Mod browser | Browse, download, enable, reorder Workshop mods; mods load in game |
 
 Phase 1 is the real risk; everything else is ordinary Android work.

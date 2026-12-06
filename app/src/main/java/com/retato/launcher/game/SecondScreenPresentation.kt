@@ -1,74 +1,120 @@
 package com.retato.launcher.game
 
 import android.app.Presentation
+import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.Display
+import android.view.WindowManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.retato.plugin.CompanionPlugin
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+
+/** One stat row, already formatted and colored by the companion mod like the game does. */
+data class Stat(
+    val label: String, val value: String, val color: Color, val icon: String,
+    /** Evolution only: the two-sided bar. */
+    val bar: Float? = null, val barPos: Color = Color.White, val barNeg: Color = Color.White,
+    val dual: Boolean = false,
+)
+
+data class Weapon(val icon: String, val tierColor: Color?)
 
 /** Snapshot sent by companion-mod (see companion-mod/.../companion.gd for the producer). */
 data class RunState(
     val scene: String,
-    val wave: Int,
-    val waveTimeLeft: Float,
-    val hp: Int, val maxHp: Int,
-    val level: Int, val xp: Float, val xpNext: Float,
-    val materials: Int,
-    val stats: List<Pair<String, String>>,
-    val weapons: List<String>,
-    val items: List<Pair<String, Int>>,
-    val paused: Boolean,
-    val autoAim: Boolean,
-    val speedUp: Boolean,
+    val assets: File?,
+    val font: String,
+    val waveLabel: String,
+    val waveTimeLeft: Int,
+    val hp: Int, val maxHp: Int, val shields: Int, val shieldIcon: String,
+    val showHpLabel: Boolean, val showHpBar: Boolean,
+    val weapons: List<Weapon>, val weaponCount: Int, val weaponSlots: Int,
+    val evolution: Stat?,
+    val curse: Stat?,
+    val primary: List<List<Stat>>,
+    val secondary: List<List<Stat>>,
 ) {
     companion object {
         fun parse(json: String): RunState? = runCatching {
             val o = JSONObject(json)
-            val stats = o.optJSONArray("stats")
-            val weapons = o.optJSONArray("weapons")
-            val items = o.optJSONArray("items")
+            val weapons = o.optJSONArray("weapons") ?: JSONArray()
             RunState(
                 scene = o.optString("scene"),
-                wave = o.optInt("wave"),
-                waveTimeLeft = o.optDouble("wave_time_left").toFloat(),
+                assets = o.optString("assets").takeIf { it.isNotEmpty() }?.let(::File),
+                font = o.optString("font"),
+                waveLabel = o.optString("wave_label"),
+                waveTimeLeft = o.optInt("wave_time_left", -1),
                 hp = o.optInt("hp"), maxHp = o.optInt("max_hp"),
-                level = o.optInt("level"),
-                xp = o.optDouble("xp").toFloat(), xpNext = o.optDouble("xp_next").toFloat(),
-                materials = o.optInt("materials"),
-                stats = List(stats?.length() ?: 0) {
-                    stats!!.getJSONObject(it).let { s -> s.getString("name") to s.getString("value") }
+                shields = o.optInt("shields"), shieldIcon = o.optString("shield_icon"),
+                showHpLabel = o.optBoolean("hp_label", true), showHpBar = o.optBoolean("hp_bar", true),
+                weapons = List(weapons.length()) {
+                    weapons.getJSONObject(it).let { w -> Weapon(w.optString("icon"), parseColor(w.optString("color"))) }
                 },
-                weapons = List(weapons?.length() ?: 0) { weapons!!.getJSONObject(it).getString("name") },
-                items = List(items?.length() ?: 0) {
-                    items!!.getJSONObject(it).let { i -> i.getString("name") to i.optInt("count", 1) }
-                },
-                paused = o.optBoolean("paused"),
-                autoAim = o.optBoolean("auto_aim", true),
-                speedUp = o.optBoolean("speed_up"),
+                weaponCount = o.optInt("weapon_count"),
+                weaponSlots = o.optInt("weapon_slots", 6),
+                evolution = o.optJSONObject("evolution")?.let(::parseStat),
+                curse = o.optJSONObject("curse")?.let(::parseStat),
+                primary = parseColumns(o.optJSONArray("primary")),
+                secondary = parseColumns(o.optJSONArray("secondary")),
             )
         }.getOrNull()
+
+        private fun parseColumns(a: JSONArray?): List<List<Stat>> = List(a?.length() ?: 0) { c ->
+            val col = a!!.getJSONArray(c)
+            List(col.length()) { parseStat(col.getJSONObject(it)) }
+        }
+
+        private fun parseStat(s: JSONObject) = Stat(
+            label = s.optString("label"), value = s.optString("value"),
+            color = parseColor(s.optString("color")) ?: Color.White, icon = s.optString("icon"),
+            bar = if (s.has("bar")) s.getDouble("bar").toFloat() else null,
+            barPos = parseColor(s.optString("bar_pos")) ?: Color.White,
+            barNeg = parseColor(s.optString("bar_neg")) ?: Color.White,
+            dual = s.optBoolean("dual"),
+        )
+
+        /** Godot's Color.to_html(false): "rrggbb". */
+        private fun parseColor(hex: String): Color? =
+            hex.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { Color(0xFF000000 or it) }
     }
 }
 
 /**
- * Bottom-screen panel. Shows what Brotato normally hides behind the pause/stats screen,
- * all the time: stats, weapons, items, wave timer — plus touch buttons.
+ * Bottom-screen panel: health, wave timer and weapons on top, and the pause screen's
+ * Primary / Secondary stat pages below, always visible.
+ *
+ * The window never takes key focus, so touching it doesn't pull the gamepad away from
+ * the game on the top screen.
  */
 class SecondScreenPresentation(
     private val host: FragmentActivity,
@@ -77,105 +123,311 @@ class SecondScreenPresentation(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window?.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         val view = ComposeView(context).apply {
             setViewTreeLifecycleOwner(host)
             setViewTreeSavedStateRegistryOwner(host)
-            setContent { MaterialTheme(colorScheme = darkColorScheme()) { Panel() } }
+            setContent { Panel() }
         }
         setContentView(view)
     }
+}
+
+// --- look -----------------------------------------------------------------------------
+
+private val Background = Color(0xFF15121A)
+private val LifeRed = Color(0xFFB80000)        // UILifeBar progress_color
+private val LifeShield = Color(0xFFAD5AFF)     // its effect_colors["hit_protection"]
+private val LifeBg = Color(0xFF424242)
+private val EmptySlot = Color(0xFF242A28)
+private val CommonSlot = Color(0xFF34413D)
+
+/** The panel is laid out on the 1240-px-wide mockup grid; [u] is one mockup pixel. */
+private class Scale(val u: Dp, val sp: (Float) -> TextUnit) {
+    fun px(v: Float) = u * v
+    fun px(v: Int) = u * v.toFloat()
 }
 
 @Composable
 private fun Panel() {
     val raw by CompanionPlugin.state.collectAsState()
     val state = remember(raw) { raw?.let(RunState::parse) }
-    // Dim during menus / when no run is active, like FF7Recomp does in cutscenes.
-    val inRun = state != null && state.scene in setOf("run", "shop", "level_up")
+    val secondaryTab = remember { mutableStateOf(false) }  // kept across menus and waves
+    val inRun = state != null && state.scene in setOf("run", "shop", "level_up") && state.primary.isNotEmpty()
 
-    // Surface supplies the light content color; without it Text defaults to black.
-    Surface(
-        Modifier.fillMaxSize(),
-        color = if (inRun) Color(0xFF15121A) else Color.Black,
-        contentColor = Color(0xFFE8E4EE),
-    ) {
-        Box(Modifier.fillMaxSize().padding(12.dp)) {
-            if (state == null || !inRun) {
-                Text(
-                    if (state == null) "Waiting for game…" else "ReTato",
-                    Modifier.align(Alignment.Center), color = Color.Gray,
-                )
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Header(state)
-                            Spacer(Modifier.height(8.dp))
-                            StatsGrid(state.stats, Modifier.weight(1f))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Weapons", fontWeight = FontWeight.Bold)
-                            Text(state.weapons.joinToString(" · "), fontSize = 13.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text("Items", fontWeight = FontWeight.Bold)
-                            Text(
-                                state.items.joinToString(" · ") { (n, c) -> if (c > 1) "$n ×$c" else n },
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-                    Controls(state)
+    Surface(Modifier.fillMaxSize(), color = if (inRun) Background else Color.Black, contentColor = Color.White) {
+        if (!inRun) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text(if (state == null) "Waiting for game…" else "ReTato", color = Color.Gray)
+            }
+            return@Surface
+        }
+        val s = state!!
+        val assets = remember(s.assets) { Assets(s.assets) }
+        val font = remember(s.assets, s.font) { assets.font(s.font) }
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val u = minOf(maxWidth / 1240f, maxHeight / 1080f)
+            val scale = remember(u, density) { Scale(u) { v -> with(density) { (u * v).toSp() } } }
+            CompositionLocalProvider(
+                LocalFont provides font, LocalScale provides scale, LocalAssets provides assets,
+                LocalSecondaryTab provides secondaryTab,
+            ) {
+                Box(Modifier.width(scale.px(1240)).height(scale.px(1080)).align(Alignment.TopCenter)) {
+                    Content(s)
                 }
             }
         }
     }
 }
 
+private val LocalFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+private val LocalScale = staticCompositionLocalOf<Scale> { error("Scale not provided") }
+private val LocalAssets = staticCompositionLocalOf { Assets(null) }
+private val LocalSecondaryTab = staticCompositionLocalOf<MutableState<Boolean>> { error("tab not provided") }
+
 @Composable
-private fun Header(s: RunState) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Wave ${s.wave}", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-        Spacer(Modifier.width(12.dp))
-        Text("${s.waveTimeLeft.toInt()}s", fontSize = 18.sp)
-        Spacer(Modifier.weight(1f))
-        Text("◆ ${s.materials}", color = Color(0xFF7CD67C))
+private fun Content(s: RunState) {
+    val k = LocalScale.current
+    var secondary by LocalSecondaryTab.current
+    Column(Modifier.fillMaxSize().padding(top = k.px(30)), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (s.showHpBar) LifeBar(s, Modifier.padding(horizontal = k.px(110)))
+        else Spacer(Modifier.height(k.px(64)))
+        Spacer(Modifier.height(k.px(36)))
+        Row(Modifier.fillMaxWidth().height(k.px(272)), verticalAlignment = Alignment.Top) {
+            WaveBlock(s, Modifier.width(k.px(570)).padding(top = k.px(36)))
+            WeaponGrid(s)
+        }
+        Spacer(Modifier.height(k.px(32)))
+        TabToggle(secondary) { secondary = it }
+        Spacer(Modifier.height(k.px(24)))
+        if (secondary) SecondaryStats(s.secondary) else PrimaryStats(s)
     }
-    LinearProgressIndicator(
-        progress = { if (s.maxHp > 0) s.hp / s.maxHp.toFloat() else 0f },
-        Modifier.fillMaxWidth().padding(top = 4.dp), color = Color(0xFFE04848),
-    )
-    Text("HP ${s.hp}/${s.maxHp}   Lv ${s.level}", fontSize = 12.sp)
-    LinearProgressIndicator(
-        progress = { if (s.xpNext > 0) s.xp / s.xpNext else 0f },
-        Modifier.fillMaxWidth(), color = Color(0xFF5FA8E8),
-    )
+}
+
+// --- top row ----------------------------------------------------------------------------
+
+@Composable
+private fun LifeBar(s: RunState, modifier: Modifier) {
+    val k = LocalScale.current
+    val shielded = s.shields > 0
+    Row(modifier.fillMaxWidth().height(k.px(64)), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.weight(1f).fillMaxHeight().background(Color.Black).padding(k.px(6)).background(LifeBg),
+            contentAlignment = Alignment.Center,
+        ) {
+            val frac = if (s.maxHp > 0) (s.hp.toFloat() / s.maxHp).coerceIn(0f, 1f) else 0f
+            Box(Modifier.fillMaxHeight().fillMaxWidth(frac).align(Alignment.CenterStart)
+                .background(if (shielded) LifeShield else LifeRed))
+            if (s.showHpLabel) OutlinedText("${s.hp} / ${s.maxHp}", 40f)
+        }
+        if (shielded) {
+            Spacer(Modifier.width(k.px(10)))
+            AssetImage(s.shieldIcon, Modifier.size(k.px(60)))
+            Spacer(Modifier.width(k.px(8)))
+            OutlinedText(s.shields.toString(), 48f)
+        }
+    }
 }
 
 @Composable
-private fun StatsGrid(stats: List<Pair<String, String>>, modifier: Modifier) {
-    LazyVerticalGrid(GridCells.Fixed(2), modifier) {
-        items(stats) { (name, value) ->
-            Row(Modifier.padding(vertical = 2.dp, horizontal = 4.dp)) {
-                Text(name, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private fun WaveBlock(s: RunState, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        OutlinedText(s.waveLabel, 40f)
+        if (s.waveTimeLeft >= 0) OutlinedText(s.waveTimeLeft.toString(), 60f)
+    }
+}
+
+@Composable
+private fun WeaponGrid(s: RunState) {
+    val k = LocalScale.current
+    val boxes = maxOf(s.weapons.size, minOf(s.weaponSlots, 6))
+    val hidden = s.weaponCount - s.weapons.size
+    Column(verticalArrangement = Arrangement.spacedBy(k.px(16))) {
+        for (row in 0 until 2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(k.px(16))) {
+                for (col in 0 until 3) {
+                    val i = row * 3 + col
+                    if (i >= boxes) { Spacer(Modifier.size(k.px(128))); continue }
+                    val w = s.weapons.getOrNull(i)
+                    Box(
+                        Modifier.size(k.px(128)).clip(RoundedCornerShape(k.px(14)))
+                            .background(w?.let { it.tierColor ?: CommonSlot } ?: EmptySlot),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (w != null) AssetImage(w.icon, Modifier.fillMaxSize().padding(k.px(10)))
+                        if (i == 5 && hidden > 0) {
+                            Box(
+                                Modifier.align(Alignment.BottomEnd).padding(k.px(4))
+                                    .clip(RoundedCornerShape(k.px(10))).background(Color(0xE0000000))
+                                    .padding(horizontal = k.px(8), vertical = k.px(2)),
+                            ) { OutlinedText("+$hidden", 28f) }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+// --- stats ------------------------------------------------------------------------------
+
 @Composable
-private fun Controls(s: RunState) {
-    // Full-width row under both columns, so the three buttons always fit.
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        val m = Modifier.weight(1f).height(56.dp)
-        FilledTonalButton(onClick = { CompanionPlugin.send("pause") }, m) {
-            Text(if (s.paused) "Resume" else "Pause")
+private fun TabToggle(secondary: Boolean, onChange: (Boolean) -> Unit) {
+    val k = LocalScale.current
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(k.px(12)),
+    ) {
+        TabButton("Primary", !secondary) { onChange(false) }
+        TabButton("Secondary", secondary) { onChange(true) }
+    }
+}
+
+@Composable
+private fun TabButton(text: String, selected: Boolean, onClick: () -> Unit) {
+    val k = LocalScale.current
+    val shape = RoundedCornerShape(k.px(12))
+    Box(
+        Modifier.width(k.px(210)).height(k.px(76)).clip(shape)
+            .background(if (selected) Color(0xFFD0D0D0) else Color(0xFF0C0C0C))
+            .border(k.px(2), if (selected) Color.White else Color(0xFF0C0C0C), shape)
+            .clickable(remember { MutableInteractionSource() }, null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        GameText(text, 32f, if (selected) Color(0xFF1A1A1A) else Color.White)
+    }
+}
+
+@Composable
+private fun PrimaryStats(s: RunState) {
+    val k = LocalScale.current
+    val left = s.primary.getOrElse(0) { emptyList() }
+    val right = s.primary.getOrElse(1) { emptyList() }
+    val curse = s.curse
+    Row(Modifier.fillMaxWidth().padding(horizontal = k.px(140)), horizontalArrangement = Arrangement.spacedBy(k.px(100))) {
+        Column(Modifier.weight(1f)) {
+            if (s.evolution != null || curse != null) {
+                Box(Modifier.height(k.px(92))) { s.evolution?.let { EvolutionBox(it) } }
+            }
+            StatColumn(left, withIcons = true)
         }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_auto_aim") }, m) {
-            Text(if (s.autoAim) "Auto-aim: On" else "Auto-aim: Off")
+        Column(Modifier.weight(1f)) {
+            if (s.evolution != null || curse != null) {
+                Box(Modifier.height(k.px(92)), contentAlignment = Alignment.TopStart) {
+                    curse?.let { StatRow(it, withIcon = true) }
+                }
+            }
+            StatColumn(right, withIcons = true)
         }
-        FilledTonalButton(onClick = { CompanionPlugin.send("toggle_speed") }, m) {
-            Text(if (s.speedUp) "Speed: 1.5×" else "Speed: 1×")
+    }
+}
+
+@Composable
+private fun SecondaryStats(columns: List<List<Stat>>) {
+    val k = LocalScale.current
+    Row(Modifier.fillMaxWidth().padding(horizontal = k.px(140)), horizontalArrangement = Arrangement.spacedBy(k.px(100))) {
+        columns.forEach { col -> Column(Modifier.weight(1f)) { StatColumn(col, withIcons = false) } }
+    }
+}
+
+@Composable
+private fun StatColumn(stats: List<Stat>, withIcons: Boolean) {
+    val k = LocalScale.current
+    Column(Modifier.fillMaxWidth()) {
+        stats.forEach { StatRow(it, withIcons) }
+    }
+}
+
+@Composable
+private fun StatRow(stat: Stat, withIcon: Boolean) {
+    val k = LocalScale.current
+    val size = if (withIcon) 30f else 25f
+    Row(
+        Modifier.fillMaxWidth().height(k.px(if (withIcon) 40 else 33)).padding(horizontal = k.px(6)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (withIcon) {
+            AssetImage(stat.icon, Modifier.size(k.px(34)))
+            Spacer(Modifier.width(k.px(14)))
         }
+        GameText(stat.label, size, stat.color, Modifier.weight(1f))
+        GameText(stat.value, size, stat.color)
+    }
+}
+
+/** Evolution: label row, then the mutation (left) / mecha (right) bar from the center. */
+@Composable
+private fun EvolutionBox(stat: Stat) {
+    val k = LocalScale.current
+    val v = stat.bar ?: 0f
+    val neg = (if (stat.dual) v else -v).coerceIn(0f, 100f) / 100f
+    val pos = v.coerceIn(0f, 100f) / 100f
+    Column(Modifier.fillMaxWidth()) {
+        StatRow(stat, withIcon = true)
+        Row(Modifier.fillMaxWidth().height(k.px(14)).padding(horizontal = k.px(4)), verticalAlignment = Alignment.CenterVertically) {
+            HalfBar(stat.barNeg, neg, fromEnd = true, Modifier.weight(1f))
+            Box(Modifier.width(k.px(24)), Alignment.Center) { Box(Modifier.size(k.px(6)).background(Color.White)) }
+            HalfBar(stat.barPos, pos, fromEnd = false, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun HalfBar(color: Color, fill: Float, fromEnd: Boolean, modifier: Modifier) {
+    // Stat bar styles: dark (0.149 grey) track and white fill, both tinted by the stat color.
+    Box(modifier.fillMaxHeight().background(color.copy(red = color.red * 0.149f, green = color.green * 0.149f, blue = color.blue * 0.149f))) {
+        Box(
+            Modifier.fillMaxHeight().fillMaxWidth(fill)
+                .align(if (fromEnd) Alignment.CenterEnd else Alignment.CenterStart).background(color),
+        )
+    }
+}
+
+// --- text and images --------------------------------------------------------------------
+
+@Composable
+private fun GameText(text: String, size: Float, color: Color, modifier: Modifier = Modifier) {
+    val k = LocalScale.current
+    Text(
+        text, modifier, color = color, maxLines = 1, overflow = TextOverflow.Clip,
+        style = TextStyle(fontFamily = LocalFont.current, fontSize = k.sp(size)),
+    )
+}
+
+/** White text with the black outline the game's HUD fonts use. */
+@Composable
+private fun OutlinedText(text: String, size: Float) {
+    val k = LocalScale.current
+    val base = TextStyle(fontFamily = LocalFont.current, fontSize = k.sp(size))
+    // Godot's outline_size is per side (3 px on the 60 px font); a stroke is centered on the edge.
+    val stroke = with(LocalDensity.current) { (k.u * size * 0.12f).toPx() }
+    Box {
+        Text(text, maxLines = 1, style = base.copy(color = Color.Black, drawStyle = Stroke(width = stroke)))
+        Text(text, maxLines = 1, style = base.copy(color = Color.White))
+    }
+}
+
+@Composable
+private fun AssetImage(name: String, modifier: Modifier) {
+    val bmp = LocalAssets.current.image(name)
+    if (bmp != null) Image(bmp, null, modifier) else Spacer(modifier)
+}
+
+/** Files the companion mod exported from the game: icons as PNG, and its font. */
+private class Assets(private val dir: File?) {
+    private val images = HashMap<String, ImageBitmap?>()
+
+    fun image(name: String): ImageBitmap? {
+        if (dir == null || name.isEmpty()) return null
+        if (name !in images) {
+            images[name] = runCatching { BitmapFactory.decodeFile(File(dir, name).path)?.asImageBitmap() }.getOrNull()
+        }
+        return images[name]
+    }
+
+    fun font(name: String): FontFamily {
+        val f = dir?.let { File(it, name) }
+        if (name.isEmpty() || f == null || !f.isFile) return FontFamily.Default
+        return runCatching { FontFamily(Font(f)) }.getOrDefault(FontFamily.Default)
     }
 }
