@@ -64,6 +64,10 @@ class GameDownloader(private val session: SteamSession, private val paths: com.t
             session.client, licenses,
             debug = com.twicebaked.launcher.BuildConfig.DEBUG,
             androidEmulation = true, // pick Windows depots even though we run on Android
+            // The defaults (8 downloads, 8 decompressions in flight) fill a 192 MB heap and
+            // get the app killed on older handhelds; keep them only where memory allows.
+            maxDownloads = if (lowMemory) 4 else 8,
+            maxDecompress = if (lowMemory) 2 else 8,
         ).use { dl ->
             var failure: Throwable? = null
             dl.addListener(object : IDownloadListener {
@@ -108,6 +112,16 @@ class GameDownloader(private val session: SteamSession, private val paths: com.t
     private companion object {
         const val TAG = "TwiceBaked.Download"
         const val BROTATO_DEPOT = 1942281
+
+        /** Under 6 GB of RAM (the Retroid Pocket Flip has 4 GB; the AYN Thor 8 GB or more). */
+        val lowMemory: Boolean by lazy {
+            val kb = runCatching {
+                File("/proc/meminfo").useLines { lines ->
+                    lines.first { it.startsWith("MemTotal:") }.filter(Char::isDigit).toLong()
+                }
+            }.getOrNull()
+            kb != null && kb < 6L * 1024 * 1024
+        }
 
         /**
          * A Godot 3 pack starts with "GDPC". DepotDownloader creates files at full size before
