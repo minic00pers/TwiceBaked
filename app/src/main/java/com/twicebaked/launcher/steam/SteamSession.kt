@@ -162,17 +162,59 @@ class SteamSession(context: Context) {
             _state.value = State.Failed("Steam refused sign-in: ${cb.result}")
             return
         }
+        scope.launch { renewRefreshToken() }
         scope.launch {
-            val owned = runCatching {
-                Ownership.ownedApps(this@SteamSession, BROTATO_DLC_IDS + BROTATO_APP_ID)
-            }.onFailure { Log.e(TAG, "Ownership check failed", it) }.getOrDefault(emptySet())
+            // One retry for a network hiccup. If it still fails, keep what the last good
+            // check found: an empty answer here would otherwise wipe the saved DLC list.
+            val owned = checkOwnership() ?: run { delay(3_000); checkOwnership() }
+            val account = prefs.getString(KEY_ACCOUNT, "")!!
+            if (owned == null) {
+                val dlc = cachedOwnedDlc.toSet()
+                Log.w(TAG, "ownership check failed; keeping the saved result")
+                _state.value = State.LoggedIn(account, prefs.getBoolean(KEY_OWNS_GAME, true), dlc)
+                return@launch
+            }
             Log.i(TAG, "owned of interest: $owned")
             val dlc = owned intersect BROTATO_DLC_IDS
             // Remembered so DLC still works when playing offline.
-            prefs.edit().putStringSet(KEY_DLC, dlc.map { it.toString() }.toSet()).apply()
-            _state.value = State.LoggedIn(prefs.getString(KEY_ACCOUNT, "")!!, BROTATO_APP_ID in owned, dlc)
+            prefs.edit()
+                .putStringSet(KEY_DLC, dlc.map { it.toString() }.toSet())
+                .putBoolean(KEY_OWNS_GAME, BROTATO_APP_ID in owned)
+                .apply()
+            _state.value = State.LoggedIn(account, BROTATO_APP_ID in owned, dlc)
         }
     }
+
+    private suspend fun checkOwnership(): Set<Int>? = runCatching {
+        Ownership.ownedApps(this@SteamSession, BROTATO_DLC_IDS + BROTATO_APP_ID)
+    }.onFailure { Log.e(TAG, "Ownership check failed", it) }.getOrNull()
+
+    /**
+     * Steam refresh tokens expire (about 200 days after the QR sign-in). Ask Steam for a
+     * fresh one on every online sign-in; it hands one out when the current token is getting
+     * old, so the sign-in lasts as long as the launcher goes online now and then.
+     */
+    private suspend fun renewRefreshToken() {
+        val token = prefs.getString(KEY_TOKEN, null) ?: return
+        runCatching {
+            val result = client.authentication.generateAccessTokenForApp(client.steamID!!, token, true).await()
+            val renewed = result.refreshToken
+            if (!renewed.isNullOrEmpty() && renewed != token) {
+                prefs.edit().putString(KEY_TOKEN, renewed).apply()
+                Log.i(TAG, "refresh token renewed; now valid until ${tokenExpiry(renewed)}")
+            } else {
+                Log.i(TAG, "refresh token still current; valid until ${tokenExpiry(token)}")
+            }
+        }.onFailure { Log.w(TAG, "refresh token renewal failed (keeping the current one)", it) }
+    }
+
+    /** The token's expiry date, read from its JWT payload (the date only; never log the token). */
+    private fun tokenExpiry(token: String): String = runCatching {
+        val payload = token.split('.')[1]
+        val json = String(android.util.Base64.decode(payload, android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP))
+        val exp = org.json.JSONObject(json).getLong("exp")
+        java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(exp * 1000))
+    }.getOrDefault("unknown")
 
     fun signOut() {
         prefs.edit().clear().apply()
@@ -185,5 +227,6 @@ class SteamSession(context: Context) {
         const val KEY_ACCOUNT = "account"
         const val KEY_TOKEN = "refresh_token"
         const val KEY_DLC = "owned_dlc"
+        const val KEY_OWNS_GAME = "owns_brotato"
     }
 }
