@@ -1,6 +1,7 @@
 package com.twicebaked.launcher
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -22,6 +23,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -40,12 +45,25 @@ import com.twicebaked.launcher.ui.QrLoginScreen
 import com.twicebaked.launcher.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
+    /** Set by the home screen while the game can be launched; the controller's Start runs it. */
+    var onStartButton: (() -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as TwiceBakedApp
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) { LauncherNav(app) }
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val action = onStartButton
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_START && action != null) {
+            // Launch on release, so the press doesn't carry over into the game.
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) action()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }
 
@@ -114,6 +132,26 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
     val downloading = download is DownloadService.Status.Running
     val installed = !downloading && (imported || app.downloader.isInstalled || download is DownloadService.Status.Done)
     val installedBuild = remember(download, imported) { app.downloader.installedBuild }
+
+    // Controller: Start launches the game (like Play), and Play starts out focused so A
+    // presses it. Only once the game is installed and nothing is downloading.
+    val launchGame = {
+        app.mods.prepareForLaunch()
+        GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
+    }
+    val playFocus = remember { FocusRequester() }
+    val canPlay = installed && !downloading
+    val activity = context as? MainActivity
+    DisposableEffect(canPlay) {
+        activity?.onStartButton = if (canPlay) launchGame else null
+        onDispose { activity?.onStartButton = null }
+    }
+    // Android ignores focus requests in touch mode; the first controller press leaves touch
+    // mode and would focus the first item (the branch picker). Put focus on Play then.
+    val inputMode = LocalInputModeManager.current.inputMode
+    LaunchedEffect(canPlay, inputMode) {
+        if (canPlay && inputMode == InputMode.Keyboard) runCatching { playFocus.requestFocus() }
+    }
 
     // Branches come from Steam, so they're only known once signed in.
     val loggedIn = (steam as? SteamSession.State.LoggedIn)?.takeIf { it.ownsBrotato }
@@ -204,10 +242,7 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
                 if (installed) {
-                    Button(onClick = {
-                        app.mods.prepareForLaunch()
-                        GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
-                    }) { Text("Play") }
+                    Button(onClick = launchGame, modifier = Modifier.focusRequester(playFocus)) { Text("Play") }
                 } else {
                     Button(
                         enabled = loggedIn != null && selected != null && !selected.passwordRequired,
