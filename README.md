@@ -54,7 +54,10 @@ own copy of Brotato on Steam.
   Touching it never takes the controller away from the game.
 - **Controller and touch** support.
 - Progress and achievements (Brotato's challenges) are saved on the device and kept
-  separate from Steam Cloud and Steam achievements.
+  separate from Steam Cloud and Steam achievements. Export and import saves from
+  Settings, or [bring your PC saves over](../../wiki/Moving-PC-saves-to-TwiceBaked).
+
+Guides and how-tos are in the [wiki](../../wiki).
 
 ## Status
 
