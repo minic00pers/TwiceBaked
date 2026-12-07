@@ -97,6 +97,9 @@ class SteamSession(context: Context) {
 
     val hasSavedLogin: Boolean get() = prefs.getString(KEY_TOKEN, null) != null
 
+    /** The account of the saved login, shown while signing back in. */
+    val savedAccountName: String? get() = prefs.getString(KEY_ACCOUNT, null)
+
     /** DLC owned as of the last successful sign-in (works offline). */
     val cachedOwnedDlc: IntArray
         get() = prefs.getStringSet(KEY_DLC, emptySet())!!.mapNotNull { it.toIntOrNull() }.toIntArray()

@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -140,68 +141,100 @@ private fun HomeScreen(app: TwiceBakedApp, onSignIn: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
     ) {
+        // Every row below is always present and only changes its text as Steam answers, so
+        // nothing (the Play button above all) moves while the launcher signs back in.
         Text("TwiceBaked", style = MaterialTheme.typography.displayMedium)
+        val signingIn = steam is SteamSession.State.Connecting || steam is SteamSession.State.LoggingOn ||
+            (steam is SteamSession.State.Disconnected && app.steam.hasSavedLogin)
         when (val s = steam) {
-            is SteamSession.State.LoggedIn -> {
+            is SteamSession.State.LoggedIn ->
                 Text("Signed in as ${s.accountName}" + if (!s.ownsBrotato) " — this account doesn't own Brotato" else "")
-                val names = mapOf(2868390 to "Abyssal Terrors", 4498220 to "Primal Dread")
-                Text(
-                    "DLC: " + (s.ownedDlc.mapNotNull { names[it] }.sorted().joinToString().ifEmpty { "none owned" }),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
             is SteamSession.State.Failed -> Text(s.reason, color = MaterialTheme.colorScheme.error)
-            else -> {}
+            else -> Text(
+                if (signingIn) "Signing in as ${app.steam.savedAccountName ?: "…"}…" else "Not signed in to Steam",
+            )
         }
+        val dlcNames = mapOf(2868390 to "Abyssal Terrors", 4498220 to "Primal Dread")
+        Text(
+            when (val s = steam) {
+                is SteamSession.State.LoggedIn ->
+                    "DLC: " + (s.ownedDlc.mapNotNull { dlcNames[it] }.sorted().joinToString().ifEmpty { "none owned" })
+                else -> if (signingIn) "DLC: checking…" else "Sign in for DLC and Workshop mods"
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
 
         if (installed) InstalledLabel(installedBuild)
-        if (loggedIn != null && !downloading && branches.isNotEmpty()) {
-            BranchPicker(branches, selectedName) { selectedName = it }
-        }
+        BranchPicker(
+            branches = branches,
+            selected = selectedName,
+            enabled = loggedIn != null && !downloading && branches.isNotEmpty(),
+            placeholder = if (signingIn || (loggedIn != null && branchError == null)) "Loading branches…"
+            else installedBuild?.branch ?: "Sign in to choose a branch",
+        ) { selectedName = it }
         branchError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 
-        when {
-            installed -> Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = {
-                    app.mods.prepareForLaunch()
-                    GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
-                }) { Text("Play") }
-                // Offer the selected branch when it isn't exactly what's on disk. Only changed
-                // files are fetched; an unrecorded install that already matches downloads nothing.
-                if (loggedIn != null && selected != null && !selected.passwordRequired) {
-                    val label = when {
-                        installedBuild == null -> "Update from Steam (${selected.name})"
-                        installedBuild.branch != selected.name -> "Switch to ${selected.name}"
-                        installedBuild.buildId != selected.buildId -> "Update to build ${selected.buildId}"
-                        else -> null
+        // Always shown; greyed out once signed in. Signing in matters even with the game
+        // copied over by hand: DLC ownership and Workshop mods come from the Steam account.
+        val canSignIn = !signingIn && steam !is SteamSession.State.LoggedIn
+        val signInLabel: @Composable RowScope.() -> Unit = {
+            // Sized for its longest label, so the button (and the centred group around it)
+            // keeps its width as the text changes.
+            Box(contentAlignment = Alignment.Center) {
+                Text("Signed in to Steam", Modifier.alpha(0f))
+                Text(
+                    when {
+                        steam is SteamSession.State.LoggedIn -> "Signed in to Steam"
+                        signingIn -> "Signing in…"
+                        else -> "Sign in with Steam"
                     }
-                    if (label != null) OutlinedButton(onClick = { DownloadService.start(context, selected) }) { Text(label) }
+                )
+            }
+        }
+
+        if (downloading) {
+            DownloadProgress((download as DownloadService.Status.Running).progress)
+        } else {
+            // The main action and the Steam button are centred as a group; an update button,
+            // when there is one, sits off to the right without moving them.
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.weight(1f))
+                if (installed) {
+                    Button(onClick = {
+                        app.mods.prepareForLaunch()
+                        GameActivity.start(context, ownedDlc = app.steam.cachedOwnedDlc)
+                    }) { Text("Play") }
+                } else {
+                    Button(
+                        enabled = loggedIn != null && selected != null && !selected.passwordRequired,
+                        onClick = { selected?.let { DownloadService.start(context, it) } },
+                    ) { Text(if (selectedName == Branches.PUBLIC) "Download from Steam" else "Download $selectedName") }
+                }
+                Spacer(Modifier.width(12.dp))
+                // Filled when signing in is the next step (nothing installed yet).
+                if (canSignIn && !installed) Button(onClick = onSignIn, content = signInLabel)
+                else OutlinedButton(onClick = onSignIn, enabled = canSignIn, content = signInLabel)
+                Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    // Offer the selected branch when it isn't exactly what's on disk. Only changed
+                    // files are fetched; an unrecorded install that already matches downloads nothing.
+                    if (installed && loggedIn != null && selected != null && !selected.passwordRequired) {
+                        val label = when {
+                            installedBuild == null -> "Update from Steam (${selected.name})"
+                            installedBuild.branch != selected.name -> "Switch to ${selected.name}"
+                            installedBuild.buildId != selected.buildId -> "Update to build ${selected.buildId}"
+                            else -> null
+                        }
+                        if (label != null) OutlinedButton(onClick = { DownloadService.start(context, selected) }) { Text(label) }
+                    }
                 }
             }
-
-            download is DownloadService.Status.Running -> {
-                DownloadProgress((download as DownloadService.Status.Running).progress)
-            }
-
-            steam is SteamSession.State.LoggedIn && (steam as SteamSession.State.LoggedIn).ownsBrotato ->
-                Button(
-                    enabled = selected != null && !selected.passwordRequired,
-                    onClick = { selected?.let { DownloadService.start(context, it) } },
-                ) { Text(if (selectedName == Branches.PUBLIC) "Download from Steam" else "Download $selectedName from Steam") }
-
-            else -> Button(onClick = onSignIn) { Text("Sign in with Steam (QR code)") }
         }
         if (!installed && !downloading) {
             OutlinedButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("Pick Brotato.pck on this device") }
-        }
-        // Signing in matters even with the game already copied over: DLC ownership and
-        // Workshop mods both come from the Steam account.
-        if (installed && steam !is SteamSession.State.LoggedIn && steam !is SteamSession.State.LoggingOn) {
-            OutlinedButton(onClick = onSignIn) { Text("Sign in with Steam for DLC and mods") }
         }
         (download as? DownloadService.Status.Failed)?.let {
             Text("Download failed: ${it.reason}", color = MaterialTheme.colorScheme.error)
@@ -240,17 +273,24 @@ private fun InstalledLabel(build: InstalledBuild?) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BranchPicker(branches: List<Branch>, selected: String, onSelect: (String) -> Unit) {
+private fun BranchPicker(
+    branches: List<Branch>,
+    selected: String,
+    enabled: Boolean,
+    placeholder: String,
+    onSelect: (String) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     val current = branches.firstOrNull { it.name == selected }
-    ExposedDropdownMenuBox(open, { open = it }) {
+    ExposedDropdownMenuBox(open && enabled, { if (enabled) open = it }) {
         OutlinedTextField(
-            current?.let(::branchLabel) ?: selected, {}, readOnly = true, singleLine = true,
+            if (branches.isEmpty()) placeholder else current?.let(::branchLabel) ?: selected,
+            {}, readOnly = true, singleLine = true, enabled = enabled,
             label = { Text("Steam branch") },
             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
             modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).widthIn(min = 360.dp),
         )
-        ExposedDropdownMenu(open, { open = false }) {
+        ExposedDropdownMenu(open && enabled, { open = false }) {
             branches.forEach { b ->
                 DropdownMenuItem(
                     text = {
