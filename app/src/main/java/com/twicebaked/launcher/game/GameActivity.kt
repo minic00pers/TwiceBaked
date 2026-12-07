@@ -5,11 +5,17 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.view.Display
+import android.view.InputDevice
+import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.lifecycle.lifecycleScope
 import com.twicebaked.launcher.Paths
 import com.twicebaked.launcher.Settings
+import com.twicebaked.plugin.CompanionPlugin
 import com.twicebaked.plugin.SteamBridge
+import kotlinx.coroutines.launch
 import org.godotengine.godot.FullScreenGodotApp
+import org.json.JSONObject
 
 /**
  * Runs Brotato in the Godot 3 runtime on the main display, and the companion panel on
@@ -39,6 +45,32 @@ class GameActivity : FullScreenGodotApp() {
         }
         super.onCreate(savedInstanceState)
         displayManager.registerDisplayListener(displayListener, null)
+        addTouchControls()
+    }
+
+    /** On-screen sticks over the game, live only while a wave is being played. */
+    private fun addTouchControls() {
+        val settings = Settings(this)
+        val enabled = when (settings.touchControls) {
+            Settings.TouchControls.On -> true
+            Settings.TouchControls.Off -> false
+            Settings.TouchControls.Auto -> !hasController()
+        }
+        if (!enabled) return
+        val controls = TouchControls(this, settings.swapSticks)
+        addContentView(controls, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        lifecycleScope.launch {
+            CompanionPlugin.state.collect { json ->
+                controls.active = json != null && runCatching { JSONObject(json).optBoolean("combat") }.getOrDefault(false)
+            }
+        }
+    }
+
+    /** A physical gamepad (built-in handheld controls count). */
+    private fun hasController(): Boolean = InputDevice.getDeviceIds().any { id ->
+        val sources = InputDevice.getDevice(id)?.sources ?: 0
+        sources and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD ||
+            sources and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK
     }
 
     override fun getCommandLine(): MutableList<String> {

@@ -55,4 +55,17 @@ class Settings(context: Context) {
     var forceGles2: Boolean
         get() = prefs.getBoolean("gles2", false)
         set(v) = prefs.edit().putBoolean("gles2", v).apply()
+
+    enum class TouchControls(val label: String) { Auto("Auto"), On("On"), Off("Off") }
+
+    /** On-screen sticks during waves. Auto: only when no controller is connected. */
+    var touchControls: TouchControls
+        get() = runCatching { TouchControls.valueOf(prefs.getString("touch_controls", null)!!) }
+            .getOrDefault(TouchControls.Auto)
+        set(v) = prefs.edit().putString("touch_controls", v.name).apply()
+
+    /** Aim stick on the left half, movement on the right. */
+    var swapSticks: Boolean
+        get() = prefs.getBoolean("swap_sticks", false)
+        set(v) = prefs.edit().putBoolean("swap_sticks", v).apply()
 }

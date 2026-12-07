@@ -23,6 +23,7 @@ var _bridge: Object
 var _accum := 0.0
 var _exported := {}  # asset file name -> true, for files written this session
 var _logo_captured := false
+var _was_in_combat := false
 
 func _ready() -> void:
 	pause_mode = Node.PAUSE_MODE_PROCESS   # keep updating the panel while paused
@@ -33,8 +34,12 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_accum += delta
-	if _accum < PUSH_INTERVAL:
+	# Push right away when a wave starts or ends: the touch sticks switch on and off on it.
+	var scene := get_tree().current_scene
+	var in_combat := _in_combat(scene, scene.name if scene else "")
+	if _accum < PUSH_INTERVAL and in_combat == _was_in_combat:
 		return
+	_was_in_combat = in_combat
 	_accum = 0.0
 	_bridge.push_state(to_json(_snapshot()))
 
@@ -45,6 +50,7 @@ func _snapshot() -> Dictionary:
 		"v": PROTOCOL_VERSION,
 		"scene": _scene_kind(scene_name),
 		"paused": get_tree().paused,
+		"combat": _in_combat(scene, scene_name),
 		"assets": ProjectSettings.globalize_path(ASSET_DIR),
 		"font": _export_file(FONT_PATH, "font.ttf"),
 	}
@@ -83,6 +89,14 @@ func _wave_label(wave) -> String:
 
 # Same number as the HUD timer (ui_wave_timer.gd): seconds left, rounded up.
 # -1 outside a wave, where the HUD shows no timer.
+# A wave is being played: the touch sticks take over the screen only then. The wave
+# timer stops when the wave ends, before level-ups and the item boxes need taps.
+func _in_combat(scene, scene_name: String) -> bool:
+	if scene_name != "Main" or get_tree().paused or _get_or(scene, "_cleaning_up", false):
+		return false
+	var timer = _get_or(scene, "_wave_timer", null)
+	return timer is Timer and is_instance_valid(timer) and not timer.is_stopped()
+
 func _wave_time_left(scene, scene_name: String) -> int:
 	if scene_name != "Main":
 		return -1

@@ -40,6 +40,8 @@ class CompanionPlugin(godot: Godot) : GodotPlugin(godot) {
 
     internal fun sendCommand(name: String, arg: String) = emitSignal("command", name, arg)
 
+    internal fun onRenderThread(block: () -> Unit) = runOnRenderThread(block)
+
     companion object Companion {
         const val PROTOCOL_VERSION = 1
         internal var plugin: CompanionPlugin? = null

@@ -30,10 +30,38 @@ fun SettingsScreen(app: TwiceBakedApp) {
         }
         Toggle("Compatibility renderer (GLES2)", settings.forceGles2) { settings.forceGles2 = it }
         Spacer(Modifier.height(8.dp))
+        TouchSection(settings)
+        Spacer(Modifier.height(8.dp))
         SavesSection(app)
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { app.steam.signOut() }) { Text("Sign out of Steam") }
     }
+}
+
+@Composable
+private fun TouchSection(settings: Settings) {
+    var mode by remember { mutableStateOf(settings.touchControls) }
+    Text("Touch controls", style = MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("On-screen sticks during waves", Modifier.weight(1f))
+        SingleChoiceSegmentedButtonRow {
+            val options = Settings.TouchControls.entries
+            options.forEachIndexed { i, option ->
+                SegmentedButton(
+                    selected = mode == option,
+                    onClick = { mode = option; settings.touchControls = option },
+                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
+                ) { Text(option.label) }
+            }
+        }
+    }
+    Text(
+        "Auto shows them only when no controller is connected. Left half moves, right half " +
+            "aims. To aim with the right stick, turn on \"Manual Aim on mouse press\" in " +
+            "Brotato's Options > Gameplay; without it, weapons aim themselves.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    Toggle("Swap sticks (aim on the left)", settings.swapSticks) { settings.swapSticks = it }
 }
 
 /** Export saves to a zip anywhere the file picker reaches, or replace them from one. */
