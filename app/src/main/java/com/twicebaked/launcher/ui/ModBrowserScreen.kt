@@ -1,5 +1,8 @@
 package com.twicebaked.launcher.ui
 
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -14,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.VisualTransformation
@@ -27,6 +31,8 @@ import com.twicebaked.launcher.steam.WorkshopClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ModBrowserScreen(app: TwiceBakedApp) {
@@ -192,6 +198,31 @@ private fun WorkshopRow(item: WorkshopClient.Item, state: WorkshopClient.Install
 @Composable
 private fun InstalledTab(mods: ModManager) {
     val list = remember { mods.installed().toMutableStateList() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            status = "Importing…"
+            status = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                    mods.importZip(context, uri, name)
+                }.fold({ "Imported ${it.name}." }, { it.message ?: "Import failed" })
+            }
+            list.clear(); list.addAll(mods.installed())
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { picker.launch(arrayOf("application/zip", "application/octet-stream")) },
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp), modifier = Modifier.height(36.dp),
+        ) { Text("Import mod (.zip)…") }
+        Spacer(Modifier.width(12.dp))
+        Text(status ?: "For mods from outside the Workshop, e.g. Thunderstore",
+            style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
     LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
         itemsIndexed(list) { i, mod ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -199,7 +230,7 @@ private fun InstalledTab(mods: ModManager) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(mod.name)
-                    Text("${mod.namespace} · ${mod.version}", style = MaterialTheme.typography.labelSmall)
+                    Text("${mod.namespace} · ${mod.version}" + if (mod.workshopId < ModManager.IMPORTED_ID_LIMIT) " · imported" else "", style = MaterialTheme.typography.labelSmall)
                 }
                 TextButton(enabled = i > 0, onClick = { list.add(i - 1, list.removeAt(i)); mods.save(list) }) { Text("↑") }
                 TextButton(enabled = i < list.lastIndex, onClick = { list.add(i + 1, list.removeAt(i)); mods.save(list) }) { Text("↓") }

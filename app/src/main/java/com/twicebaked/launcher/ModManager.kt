@@ -1,9 +1,11 @@
 package com.twicebaked.launcher
 
 import android.content.Context
+import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.util.zip.ZipFile
 
 /**
@@ -52,6 +54,47 @@ class ModManager(context: Context) {
         }.toString())
     }
 
+    /**
+     * Installs a mod zip picked by the user (e.g. from Thunderstore or a PC's mods folder).
+     * Imported mods get small IDs (Workshop IDs are in the billions). Importing a newer zip
+     * of an already imported mod replaces it; a mod already installed from the Workshop is
+     * left alone.
+     */
+    fun importZip(context: Context, uri: Uri, displayName: String?): InstalledMod {
+        paths.workshopDir.mkdirs()
+        val tmp = File(paths.workshopDir, "import.part")
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                ?: throw IOException("Could not open the selected file")
+            val valid = runCatching {
+                ZipFile(tmp).use { z -> z.entries().asSequence().any { it.name.contains("mods-unpacked/") && it.name.endsWith("/manifest.json") } }
+            }.getOrDefault(false)
+            if (!valid) throw IOException("That isn't a Brotato mod zip (no mods-unpacked/…/manifest.json inside).")
+            val manifest = readManifest(tmp)
+            val name = manifest?.optString("name").orEmpty()
+            val namespace = manifest?.optString("namespace").orEmpty()
+            if (namespace == "TwiceBaked" && name == "Companion") {
+                throw IOException("The TwiceBaked companion mod is built in; no need to import it.")
+            }
+
+            val existing = installed().firstOrNull { name.isNotEmpty() && it.name == name && it.namespace == namespace }
+            if (existing != null && existing.workshopId >= IMPORTED_ID_LIMIT) {
+                throw IOException("${existing.name} is already installed from the Workshop. Remove it first.")
+            }
+            val id = existing?.workshopId
+                ?: ((installed().map { it.workshopId }.filter { it < IMPORTED_ID_LIMIT }.maxOrNull() ?: 0) + 1)
+            val dir = File(paths.workshopDir, id.toString())
+            dir.deleteRecursively()
+            dir.mkdirs()
+            val fileName = displayName?.takeIf { it.endsWith(".zip", true) }?.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                ?: "${namespace}-${name}.zip"
+            if (!tmp.renameTo(File(dir, fileName))) throw IOException("Could not save the mod")
+            return installed().first { it.workshopId == id }
+        } finally {
+            tmp.delete()
+        }
+    }
+
     fun uninstall(id: Long) {
         File(paths.workshopDir, id.toString()).deleteRecursively()
     }
@@ -87,6 +130,9 @@ class ModManager(context: Context) {
             JSONObject(z.getInputStream(entry).bufferedReader().readText())
         }
     }.getOrNull()
+
+    /** IDs below this are mods imported from a zip; real Workshop IDs are far larger. */
+    companion object { const val IMPORTED_ID_LIMIT = 1_000_000L }
 
     private data class Saved(val order: List<Long>, val enabled: Map<Long, Boolean>)
 

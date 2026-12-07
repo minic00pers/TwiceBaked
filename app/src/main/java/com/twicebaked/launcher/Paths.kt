@@ -5,7 +5,8 @@ import java.io.File
 
 /** All on-device locations in one place. Everything lives in app-specific storage. */
 class Paths(context: Context) {
-    private val root: File = context.getExternalFilesDir(null) ?: context.filesDir
+    /** Android/data/com.twicebaked.launcher/files: reachable from a PC over USB. */
+    val root: File = context.getExternalFilesDir(null) ?: context.filesDir
 
     /**
      * Laid out like a Steam library, because Brotato's bundled Godot Mod Loader (with its
