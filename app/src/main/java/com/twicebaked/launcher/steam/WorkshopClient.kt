@@ -3,6 +3,7 @@ package com.twicebaked.launcher.steam
 import `in`.dragonbra.javasteam.protobufs.steamclient.SteammessagesPublishedfileSteamclient.*
 import `in`.dragonbra.javasteam.rpc.service.PublishedFile
 import android.util.Log
+import com.twicebaked.launcher.ModManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -123,27 +124,42 @@ class WorkshopClient(private val session: SteamSession, private val modsDir: Fil
             .publishedfiledetailsList.map(::toItem)
     }
 
-    /** Downloads (or updates) one item. Returns the folder it was written to. */
+    /**
+     * Downloads (or updates) one item. Returns the folder it was written to.
+     *
+     * Downloads into a separate folder and swaps it in only once complete, so a failed update
+     * keeps the old version, and an update whose zip has a new file name doesn't leave the
+     * old zip behind.
+     */
     suspend fun download(item: Item, onProgress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
-        val dir = File(modsDir, item.id.toString()).apply { mkdirs() }
-        Log.i(TAG, "downloading ${item.id} (${item.title}), manifest=${item.manifestId}, url=${item.fileUrl.isNotEmpty()}")
-        if (item.manifestId != 0L) {
-            // Modern UGC: depot <appid> at manifest <hcontent_file>. JavaSteam's DepotDownloader
-            // can't fetch these in 1.8.0 (see UgcFetch), so download them directly.
-            UgcFetch.download(session, BROTATO_APP_ID, item.manifestId, dir, onProgress)
-        } else if (item.fileUrl.isNotEmpty()) {
-            val out = File(dir, item.fileName.ifEmpty { "${item.id}.zip" }.substringAfterLast('/'))
-            URL(item.fileUrl).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
-            onProgress(out.length(), out.length())
-        } else error("Workshop item ${item.id} has no downloadable content")
-        check(dir.walk().any { it.extension.equals("zip", true) }) { "No mod .zip in the downloaded files" }
-        File(dir, ".timeupdated").writeText(item.timeUpdated.toString())
-        dir
+        val target = File(modsDir, item.id.toString())
+        val dir = File(modsDir, "${item.id}.part").apply { deleteRecursively(); mkdirs() }
+        try {
+            Log.i(TAG, "downloading ${item.id} (${item.title}), manifest=${item.manifestId}, url=${item.fileUrl.isNotEmpty()}")
+            if (item.manifestId != 0L) {
+                // Modern UGC: depot <appid> at manifest <hcontent_file>. JavaSteam's DepotDownloader
+                // can't fetch these in 1.8.0 (see UgcFetch), so download them directly.
+                UgcFetch.download(session, BROTATO_APP_ID, item.manifestId, dir, onProgress)
+            } else if (item.fileUrl.isNotEmpty()) {
+                val out = File(dir, item.fileName.ifEmpty { "${item.id}.zip" }.substringAfterLast('/'))
+                URL(item.fileUrl).openStream().use { input -> out.outputStream().use { input.copyTo(it) } }
+                onProgress(out.length(), out.length())
+            } else error("Workshop item ${item.id} has no downloadable content")
+            check(dir.walk().any { it.extension.equals("zip", true) }) { "No mod .zip in the downloaded files" }
+            File(dir, ".timeupdated").writeText(item.timeUpdated.toString())
+            target.deleteRecursively()
+            if (!dir.renameTo(target)) error("Could not move the downloaded mod into place")
+            target
+        } catch (e: Throwable) {
+            dir.deleteRecursively()
+            throw e
+        }
     }
 
-    /** IDs of installed items whose Workshop version is newer than ours. */
+    /** Installed Workshop items whose Workshop version is newer than ours. */
     suspend fun outdated(): List<Item> {
         val installed = modsDir.listFiles().orEmpty().mapNotNull { it.name.toLongOrNull() }
+            .filter { it >= ModManager.IMPORTED_ID_LIMIT } // imported zips aren't on the Workshop
         if (installed.isEmpty()) return emptyList()
         return details(installed).filter { item ->
             val local = File(modsDir, "${item.id}/.timeupdated").takeIf { it.isFile }

@@ -42,7 +42,7 @@ fun ModBrowserScreen(app: TwiceBakedApp) {
             Tab(tab == 0, { tab = 0 }, Modifier.height(40.dp), text = { Text("Workshop") })
             Tab(tab == 1, { tab = 1 }, Modifier.height(40.dp), text = { Text("Installed") })
         }
-        if (tab == 0) WorkshopTab(app) else InstalledTab(app.mods)
+        if (tab == 0) WorkshopTab(app) else InstalledTab(app)
     }
 }
 
@@ -196,11 +196,42 @@ private fun WorkshopRow(item: WorkshopClient.Item, state: WorkshopClient.Install
 }
 
 @Composable
-private fun InstalledTab(mods: ModManager) {
+private fun InstalledTab(app: TwiceBakedApp) {
+    val mods = app.mods
     val list = remember { mods.installed().toMutableStateList() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
+
+    // Workshop mods with a newer version on the Workshop, checked each time the tab opens.
+    val steam by app.steam.state.collectAsState()
+    val signedIn = steam is SteamSession.State.LoggedIn
+    val installs by app.workshop.installs.collectAsState()
+    var updates by remember { mutableStateOf<Map<Long, WorkshopClient.Item>>(emptyMap()) }
+    var updateNote by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(signedIn) {
+        if (!signedIn) {
+            updateNote = if (list.any { it.workshopId >= ModManager.IMPORTED_ID_LIMIT }) "Sign in with Steam to check for mod updates." else null
+            return@LaunchedEffect
+        }
+        updateNote = "Checking for mod updates…"
+        updateNote = runCatching { app.workshop.outdated() }.fold(
+            { found ->
+                updates = found.associateBy { it.id }
+                when (found.size) { 0 -> "Mods are up to date."; 1 -> "1 mod update available."; else -> "${found.size} mod updates available." }
+            },
+            { "Couldn't check for mod updates: ${it.message}" },
+        )
+    }
+    // An update that finished: drop its button and reread the mod (its version may have changed).
+    LaunchedEffect(installs) {
+        val finished = updates.keys.filter { installs[it] == WorkshopClient.Install.Done }
+        if (finished.isEmpty()) return@LaunchedEffect
+        updates = updates - finished.toSet()
+        val fresh = mods.installed().associateBy { it.workshopId }
+        for (i in list.indices) fresh[list[i].workshopId]?.let { list[i] = it.copy(enabled = list[i].enabled) }
+        updateNote = when (updates.size) { 0 -> "Mods are up to date."; 1 -> "1 mod update available."; else -> "${updates.size} mod updates available." }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -220,7 +251,7 @@ private fun InstalledTab(mods: ModManager) {
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 0.dp), modifier = Modifier.height(36.dp),
         ) { Text("Import mod (.zip)…") }
         Spacer(Modifier.width(12.dp))
-        Text(status ?: "For mods from outside the Workshop, e.g. Thunderstore",
+        Text(status ?: updateNote ?: "For mods from outside the Workshop, e.g. Thunderstore",
             style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
     LazyColumn(Modifier.fillMaxSize().padding(8.dp)) {
@@ -231,6 +262,20 @@ private fun InstalledTab(mods: ModManager) {
                 Column(Modifier.weight(1f)) {
                     Text(mod.name)
                     Text("${mod.namespace} · ${mod.version}" + if (mod.workshopId < ModManager.IMPORTED_ID_LIMIT) " · imported" else "", style = MaterialTheme.typography.labelSmall)
+                    (installs[mod.workshopId] as? WorkshopClient.Install.Failed)?.takeIf { mod.workshopId in updates }?.let {
+                        Text("Update failed: ${it.reason}", color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                updates[mod.workshopId]?.let { item ->
+                    when (val state = installs[mod.workshopId]) {
+                        is WorkshopClient.Install.Running ->
+                            if (state.fraction > 0f) CircularProgressIndicator(progress = { state.fraction }, Modifier.size(28.dp))
+                            else CircularProgressIndicator(Modifier.size(28.dp))
+                        else -> Button(onClick = { app.workshop.install(item) }, enabled = signedIn) {
+                            Text(if (state is WorkshopClient.Install.Failed) "Retry" else "Update")
+                        }
+                    }
                 }
                 TextButton(enabled = i > 0, onClick = { list.add(i - 1, list.removeAt(i)); mods.save(list) }) { Text("↑") }
                 TextButton(enabled = i < list.lastIndex, onClick = { list.add(i + 1, list.removeAt(i)); mods.save(list) }) { Text("↓") }
